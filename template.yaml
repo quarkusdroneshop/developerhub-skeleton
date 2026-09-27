@@ -124,7 +124,7 @@ spec:
           type: string
           title: クラスタードメイン
           description: apps. から始まるドメイン名を記載
-          default: apps.ocp.s26rt.sandbox2855.opentlc.com
+          default: apps.cluster-8gdqh.8gdqh.sandbox2204.opentlc.com
 
     - title: 所有者情報
       required: [owner]
