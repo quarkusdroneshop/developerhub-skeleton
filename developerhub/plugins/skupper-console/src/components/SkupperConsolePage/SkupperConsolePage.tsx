@@ -11,11 +11,9 @@ const DEFAULT_CONSOLE_NAMESPACE = 'quarkusdroneshop-demo';
 // マルチクラスタ構成のため、エンティティの `backstage.io/kubernetes-cluster`
 // からドメインを解決する。RHDH 自身のクラスタと異なるクラスタの Skupper
 // コンソールを見る場合は、このマップを実クラスタのドメインに更新する。
-const CLUSTER_DOMAINS: Record<string, string> = {
-  'a-cluster': 'apps.ocp.hnkwm.sandbox225.opentlc.com',
-  'b-cluster': 'apps.ocp.mnlq9.sandbox1332.opentlc.com',
-  'c-cluster': 'apps.ocp.49dgc.sandbox1447.opentlc.com',
-};
+// クラスタのドメインは app-config の clusterDomains.<name> (デプロイ時に clusters.env から注入) を使う。
+// 未設定のときは RHDH 自身のドメインにフォールバックする。
+const CLUSTER_NAMES = ['a-cluster', 'b-cluster', 'c-cluster'];
 
 function extractDomain(baseUrl: string): string {
   const match = baseUrl.match(/https?:\/\/[^/]+?\.(apps\..+)/);
@@ -26,8 +24,9 @@ function getSkupperConsoleUrl(
   namespace: string,
   cluster: string | undefined,
   defaultDomain: string,
+  clusterDomains: Record<string, string>,
 ): string {
-  const domain = (cluster && CLUSTER_DOMAINS[cluster]) ?? defaultDomain;
+  const domain = (cluster && clusterDomains[cluster]) || defaultDomain;
   return `https://skupper-network-observer-${namespace}.${domain}`;
 }
 
@@ -40,8 +39,13 @@ export const SkupperConsoleContent = () => {
   const namespace =
     entity.metadata.annotations?.['skupper.io/console-namespace'] ??
     DEFAULT_CONSOLE_NAMESPACE;
+  const clusterDomains: Record<string, string> = {};
+  CLUSTER_NAMES.forEach(n => {
+    const v = config.getOptionalString(`clusterDomains.${n}`);
+    if (v) clusterDomains[n] = v;
+  });
   const defaultDomain = extractDomain(config.getString('app.baseUrl'));
-  const consoleUrl = getSkupperConsoleUrl(namespace, cluster, defaultDomain);
+  const consoleUrl = getSkupperConsoleUrl(namespace, cluster, defaultDomain, clusterDomains);
 
   return (
     <div style={{ padding: '24px', fontFamily: 'sans-serif' }}>

@@ -2,11 +2,9 @@ import { useEffect, useState } from 'react';
 import { useEntity } from '@backstage/plugin-catalog-react';
 import { useApi, configApiRef } from '@backstage/core-plugin-api';
 
-const CLUSTER_DOMAINS: Record<string, string> = {
-  'a-cluster': 'apps.ocp.7df95.sandbox1086.opentlc.com',
-  'b-cluster': 'apps.ocp.mk5mf.sandbox3241.opentlc.com',
-  'c-cluster': 'apps.ocp.rftqf.sandbox2414.opentlc.com',
-};
+// クラスタのドメインは app-config の clusterDomains.<name> (デプロイ時に clusters.env から注入) を使う。
+// 未設定のときは RHDH 自身のドメインにフォールバックする。
+const CLUSTER_NAMES = ['a-cluster', 'b-cluster', 'c-cluster'];
 const NAMESPACE = 'quarkusdroneshop-cicd';
 
 function extractDomain(baseUrl: string): string {
@@ -14,9 +12,9 @@ function extractDomain(baseUrl: string): string {
   return match ? match[1] : baseUrl.replace(/^https?:\/\/[^/]+\/.*$/, '');
 }
 
-function getTestReportUrl(entityName: string, cluster: string | undefined, defaultDomain: string): string {
+function getTestReportUrl(entityName: string, cluster: string | undefined, defaultDomain: string, clusterDomains: Record<string, string>): string {
   const appName = entityName.replace(/^quarkusdroneshop-/, '');
-  const domain = (cluster && CLUSTER_DOMAINS[cluster]) ?? defaultDomain;
+  const domain = (cluster && clusterDomains[cluster]) || defaultDomain;
   return `http://${appName}-test-report-${NAMESPACE}.${domain}`;
 }
 
@@ -25,8 +23,13 @@ export const TestReportContent = () => {
   const config = useApi(configApiRef);
   const [available, setAvailable] = useState<boolean | null>(null);
   const cluster = entity.metadata.annotations?.['backstage.io/kubernetes-cluster'];
+  const clusterDomains: Record<string, string> = {};
+  CLUSTER_NAMES.forEach(n => {
+    const v = config.getOptionalString(`clusterDomains.${n}`);
+    if (v) clusterDomains[n] = v;
+  });
   const defaultDomain = extractDomain(config.getString('app.baseUrl'));
-  const reportUrl = getTestReportUrl(entity.metadata.name, cluster, defaultDomain);
+  const reportUrl = getTestReportUrl(entity.metadata.name, cluster, defaultDomain, clusterDomains);
 
   useEffect(() => {
     setAvailable(null);
