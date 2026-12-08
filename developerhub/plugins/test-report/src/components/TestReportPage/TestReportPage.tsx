@@ -3,9 +3,9 @@ import { useEntity } from '@backstage/plugin-catalog-react';
 import { useApi, configApiRef } from '@backstage/core-plugin-api';
 
 const CLUSTER_DOMAINS: Record<string, string> = {
-  'a-cluster': 'apps.ocp.zgjl6.sandbox780.opentlc.com',
-  'b-cluster': 'apps.ocp.659hh.sandbox2372.opentlc.com',
-  'c-cluster': 'apps.ocp.44gnd.sandbox850.opentlc.com',
+  'a-cluster': 'apps.ocp.7df95.sandbox1086.opentlc.com',
+  'b-cluster': 'apps.ocp.mk5mf.sandbox3241.opentlc.com',
+  'c-cluster': 'apps.ocp.rftqf.sandbox2414.opentlc.com',
 };
 const NAMESPACE = 'quarkusdroneshop-cicd';
 
