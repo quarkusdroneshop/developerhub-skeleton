@@ -1,0 +1,10 @@
+{
+  "latestErrorEvent": {
+    "code": "TYPE-001",
+    "message": "Failed to generate type declaration. Execute the below cmd to reproduce and fix the error. #TYPE-001\nargs: {\"cmd\":\"/Users/nmushino/.nvm/versions/node/v24.13.1/bin/node /Users/nmushino/Development/kafka-workshop/quarkusdroneshop/developerhub-skeleton/developerhub/node_modules/typescript/bin/tsc --project /Users/nmushino/Development/kafka-workshop/quarkusdroneshop/developerhub-skeleton/developerhub/plugins/test-report/node_modules/.federation/tsconfig.c1f03f0c0407f55dd48f7271745cc59e.json\"}\nView the docs to see how to solve: https://module-federation.io/guide/troubleshooting/type#type-001",
+    "args": {
+      "cmd": "/Users/nmushino/.nvm/versions/node/v24.13.1/bin/node /Users/nmushino/Development/kafka-workshop/quarkusdroneshop/developerhub-skeleton/developerhub/node_modules/typescript/bin/tsc --project /Users/nmushino/Development/kafka-workshop/quarkusdroneshop/developerhub-skeleton/developerhub/plugins/test-report/node_modules/.federation/tsconfig.c1f03f0c0407f55dd48f7271745cc59e.json"
+    },
+    "timestamp": 1796938394830
+  }
+}
