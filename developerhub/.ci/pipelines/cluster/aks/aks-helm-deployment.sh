@@ -1,5 +1,10 @@
 #!/bin/bash
 
+if [[ -n "${AKS_HELM_DEPLOYMENT_AKS_SOURCED:-}" ]]; then
+  return 0
+fi
+readonly AKS_HELM_DEPLOYMENT_AKS_SOURCED=1
+
 # shellcheck source=.ci/pipelines/lib/log.sh
 source "$DIR"/lib/log.sh
 # shellcheck source=.ci/pipelines/lib/common.sh
@@ -8,8 +13,6 @@ source "$DIR"/lib/common.sh
 source "$DIR"/lib/namespace.sh
 # shellcheck source=.ci/pipelines/utils.sh
 source "$DIR"/utils.sh
-# shellcheck source=.ci/pipelines/cluster/k8s/k8s-utils.sh
-source "$DIR"/cluster/k8s/k8s-utils.sh
 
 initiate_aks_helm_deployment() {
   common::require_vars "RELEASE_NAME" "TAG_NAME" "IMAGE_REGISTRY" "IMAGE_REPO" "K8S_CLUSTER_ROUTER_BASE" || return 1
@@ -18,7 +21,6 @@ initiate_aks_helm_deployment() {
   namespace::configure "${NAME_SPACE}"
 
   deploy_redis_cache "${NAME_SPACE}"
-  patch_and_restart "$NAME_SPACE" "deployment" "redis" "${DIR}/cluster/aks/patch/aks-spot-patch.yaml" # Patch Redis deployment to run on spot cluster
 
   helm::uninstall "${NAME_SPACE}" "${RELEASE_NAME}"
 
@@ -31,13 +33,12 @@ initiate_aks_helm_deployment() {
   namespace::setup_image_pull_secret "${NAME_SPACE}" "rh-pull-secret" "${REGISTRY_REDHAT_IO_SERVICE_ACCOUNT_DOCKERCONFIGJSON}"
 
   log::info "Deploying image from repository: ${IMAGE_REGISTRY}/${IMAGE_REPO}, TAG_NAME: ${TAG_NAME}, in NAME_SPACE: ${NAME_SPACE}"
+  # shellcheck disable=SC2046
   if ! helm upgrade -i "${RELEASE_NAME}" -n "${NAME_SPACE}" \
     "${HELM_CHART_URL}" --version "${CHART_VERSION}" \
     -f "/tmp/${HELM_CHART_K8S_MERGED_VALUE_FILE_NAME}" \
-    --set global.host="${K8S_CLUSTER_ROUTER_BASE}" \
-    --set upstream.backstage.image.registry="${IMAGE_REGISTRY}" \
-    --set upstream.backstage.image.repository="${IMAGE_REPO}" \
-    --set upstream.backstage.image.tag="${TAG_NAME}"; then
+    --set host="${K8S_CLUSTER_ROUTER_BASE}" \
+    $(helm::get_image_params --internal-postgresql-image); then
     log::error "Helm upgrade failed for ${RELEASE_NAME} in ${NAME_SPACE}"
     return 1
   fi
@@ -60,13 +61,12 @@ initiate_rbac_aks_helm_deployment() {
   namespace::setup_image_pull_secret "${NAME_SPACE_RBAC}" "rh-pull-secret" "${REGISTRY_REDHAT_IO_SERVICE_ACCOUNT_DOCKERCONFIGJSON}"
 
   log::info "Deploying image from repository: ${IMAGE_REGISTRY}/${IMAGE_REPO}, TAG_NAME: ${TAG_NAME}, in NAME_SPACE: ${NAME_SPACE_RBAC}"
+  # shellcheck disable=SC2046
   if ! helm upgrade -i "${RELEASE_NAME_RBAC}" -n "${NAME_SPACE_RBAC}" \
     "${HELM_CHART_URL}" --version "${CHART_VERSION}" \
     -f "/tmp/${HELM_CHART_RBAC_K8S_MERGED_VALUE_FILE_NAME}" \
-    --set global.host="${K8S_CLUSTER_ROUTER_BASE}" \
-    --set upstream.backstage.image.registry="${IMAGE_REGISTRY}" \
-    --set upstream.backstage.image.repository="${IMAGE_REPO}" \
-    --set upstream.backstage.image.tag="${TAG_NAME}"; then
+    --set host="${K8S_CLUSTER_ROUTER_BASE}" \
+    $(helm::get_image_params --internal-postgresql-image); then
     log::error "Helm upgrade failed for ${RELEASE_NAME_RBAC} in ${NAME_SPACE_RBAC}"
     return 1
   fi

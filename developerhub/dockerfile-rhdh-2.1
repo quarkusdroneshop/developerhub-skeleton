@@ -1,0 +1,65 @@
+# Red Hat Developer Hub 2.1 (Backstage 1.54.9 / RHEL 10 / Node 24) ベースのカスタムイメージ。
+# 1.10 用の dockerfile-rhdh とは別ファイル。ビルドは
+#   quarkusdroneshop-ansible/script/developer-hub.sh customimage-21
+# から BuildConfig rhdh-hub-custom-21 経由で実行し、rhdh-hub-custom:2.1 を出力する。
+FROM rhdh-hub-rhel10:2.1
+
+# base の NODE_OPTIONS=--no-node-snapshot を維持する(失うと isolated-vm 系が不安定になる)
+ENV NODE_ENV=production \
+    NODE_OPTIONS="--no-node-snapshot --max_old_space_size=2048" \
+    NODE_PATH="/opt/backstage/node_modules:/opt/app-root/src/node_modules"
+
+USER 0
+
+# 2.1 の base には tar はあるが gzip / jq が無い(tar xzf に gzip が必要)。
+# mkdocs は base の /opt/techdocs-venv に同梱済みなので pip install は不要。
+RUN microdnf install -y jq gzip \
+ && microdnf clean all \
+ && mkdocs --version
+
+RUN mkdir -p /opt/backstage
+
+COPY skeleton.tar.gz /opt/backstage/
+COPY bundle.tar.gz   /opt/backstage/
+
+RUN cd /opt/backstage \
+ && tar xzf skeleton.tar.gz \
+ && tar xzf bundle.tar.gz \
+ && rm -f skeleton.tar.gz bundle.tar.gz \
+ && echo "=== dist ===" && ls packages/backend/dist/ \
+ && echo "=== plugins ===" && ls plugins/
+
+RUN echo "=== node_modules コピー ===" \
+ && cp -a /opt/app-root/src/node_modules /opt/backstage/node_modules \
+ && echo "=== コピー完了: $(ls /opt/backstage/node_modules | wc -l) パッケージ ==="
+
+# フロントエンドは base(RHDH 2.1 公式ビルド)のバンドルを使う
+RUN rm -rf /opt/backstage/packages/app/dist \
+ && cp -a /opt/app-root/src/packages/app/dist /opt/backstage/packages/app/dist
+
+# 2.1 では scalprum-backend プラグインは廃止済み(@internal は 2 つのみ)
+RUN mkdir -p /opt/backstage/node_modules/@internal \
+ && ln -sfn /opt/backstage/plugins/dynamic-plugins-info-backend \
+    /opt/backstage/node_modules/@internal/plugin-dynamic-plugins-info-backend \
+ && ln -sfn /opt/backstage/plugins/licensed-users-info-backend \
+    /opt/backstage/node_modules/@internal/plugin-licensed-users-info-backend
+
+# 社内 Dynamic Plugins をイメージに組み込む(2.1 の CLI で export したもの)
+COPY plugins/test-report/dist-dynamic /opt/app-root/src/dynamic-plugins/dist/internal-plugin-test-report
+COPY plugins/data-catalog/dist-dynamic /opt/app-root/src/dynamic-plugins/dist/internal-plugin-data-catalog
+COPY plugins/kafka-topic-request-scaffolder-actions/dist-dynamic /opt/app-root/src/dynamic-plugins/dist/internal-plugin-kafka-topic-request-scaffolder-actions
+
+RUN ls /opt/backstage/node_modules/@backstage/backend-defaults/package.json \
+ && echo "=== @backstage/backend-defaults OK ===" \
+ && ls /opt/backstage/node_modules/@internal/
+
+WORKDIR /opt/app-root/src
+# app-config*.yaml は 2.1 の base に同梱済み(上流 2.1 では app-config.dynamic-plugins.yaml
+# がリポジトリ直下から無くなっているため COPY しない)
+
+RUN chown -R 1001:0 /opt/app-root/src /opt/backstage \
+ && chmod -R a+rX /opt/backstage
+
+USER 1001
+
+ENTRYPOINT ["/bin/sh", "-c", "echo '=== UID:' $(id) && echo '=== /opt/backstage/:' $(ls /opt/backstage/) && echo '=== dist/:' $(ls /opt/backstage/packages/backend/dist/) && exec node --require /opt/app-root/src/instrumentation.js /opt/backstage/packages/backend/dist/index.cjs.js \"$@\"", "--"]

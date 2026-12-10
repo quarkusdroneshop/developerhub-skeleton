@@ -22,16 +22,23 @@ import {
   rootLoggerServiceFactory,
   WinstonLogger,
 } from '@backstage/backend-defaults/rootLogger';
+import { rootSystemMetadataServiceFactory } from '@backstage/backend-defaults/rootSystemMetadata';
 import { schedulerServiceFactory } from '@backstage/backend-defaults/scheduler';
 import { urlReaderServiceFactory } from '@backstage/backend-defaults/urlReader';
 import { userInfoServiceFactory } from '@backstage/backend-defaults/userInfo';
 import type { ServiceFactory } from '@backstage/backend-plugin-api';
 import { eventsServiceFactory } from '@backstage/plugin-events-node';
 
+import { dynamicRemotesStaticCacheMiddleware } from './middleware/dynamicRemotesStaticCache';
+
 /**
  * Service factories that are added to the backend statically by default.  This
  * should be kept up to date with the upstream package code, which is currently
  * not exported.
+ *
+ * Intentionally omitted vs upstream `@backstage/backend-defaults`:
+ * - `core.instanceMetadata` (deprecated upstream service, replaced by `core.rootSystemMetadata`)
+ * - `alpha.core.tracing` (RHDH uses custom OpenTelemetry in `instrumentation.js`)
  */
 export const DEFAULT_SERVICE_FACTORIES: ServiceFactory[] = [
   auditorServiceFactory,
@@ -47,9 +54,17 @@ export const DEFAULT_SERVICE_FACTORIES: ServiceFactory[] = [
   permissionsServiceFactory,
   permissionsRegistryServiceFactory,
   rootHealthServiceFactory,
-  rootHttpRouterServiceFactory,
+  // Custom configure so hashed remotes `/static/` get long-lived Cache-Control.
+  // Re-include dynamicRemotesStaticCacheMiddleware if replacing core.rootHttpRouter.
+  rootHttpRouterServiceFactory({
+    configure({ app, applyDefaults }) {
+      app.use(dynamicRemotesStaticCacheMiddleware);
+      applyDefaults();
+    },
+  }),
   rootLifecycleServiceFactory,
   rootLoggerServiceFactory,
+  rootSystemMetadataServiceFactory,
   schedulerServiceFactory,
   userInfoServiceFactory,
   urlReaderServiceFactory,

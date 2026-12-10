@@ -25,3 +25,10 @@ python
 build
 scripts
 
+.turbo
+**/.turbo
+.webpack-cache
+**/.webpack-cache
+*.tgz
+.nvm
+dynamic-plugins-root

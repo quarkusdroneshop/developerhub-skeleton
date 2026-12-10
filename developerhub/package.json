@@ -1,9 +1,9 @@
 {
   "name": "root",
-  "version": "1.10.0",
+  "version": "2.1.1",
   "private": true,
   "engines": {
-    "node": "20"
+    "node": "24"
   },
   "scripts": {
     "prepare": "husky install",
@@ -12,11 +12,9 @@
     "build": "turbo run build",
     "build:dockerfile": "bash ./scripts/update-Dockerfile.sh",
     "tsc": "turbo run tsc",
-    "export-dynamic": "echo \"Command moved to dynamic-plugins/package.json\"",
-    "export-dynamic:clean": "echo \"Command moved to dynamic-plugins/package.json\"",
-    "copy-dynamic-plugins": "echo \"Command moved to dynamic-plugins/package.json\"",
     "clean": "turbo run clean",
     "test": "turbo run test",
+    "test:bench": "yarn workspace app test:bench",
     "lint:check": "turbo run lint:check",
     "lint:fix": "turbo run lint:fix",
     "lint": "turbo run lint",
@@ -29,60 +27,44 @@
     "repo:fix": "backstage-cli repo fix --publish",
     "versions:metadata": "node ./scripts/update-metadata.mjs",
     "versions:bump": "node ./scripts/update-backstage.mjs",
+    "eol-inventory": "node ./scripts/eol-inventory/index.mjs",
     "rulesync:generate": "rulesync generate",
+    "rulesync:check": "rulesync doctor --strict && rulesync generate --check",
     "rulesync:import:cursor": "rulesync import --targets cursor",
     "rulesync:import:claude": "rulesync import --targets claudecode",
     "rulesync:import:opencode": "rulesync import --targets opencode"
   },
-  "workspaces": [
-    "packages/*",
-    "plugins/*",
-    "dynamic-plugins/*"
-  ],
+  "workspaces": {
+    "packages": [
+      "packages/*",
+      "plugins/*"
+    ]
+  },
   "devDependencies": {
-    "@backstage/cli": "0.36.0",
-    "@backstage/cli-defaults": "0.1.0",
-    "@backstage/frontend-test-utils": "0.5.1",
+    "@backstage/cli": "0.36.5",
+    "@backstage/cli-defaults": "0.1.5",
+    "@backstage/frontend-test-utils": "0.6.3",
     "@ianvs/prettier-plugin-sort-imports": "4.7.1",
-    "@jest/environment-jsdom-abstract": "30.3.0",
+    "@jest/environment-jsdom-abstract": "30.5.2",
     "@manypkg/cli": "0.25.1",
-    "@rollup/rollup-darwin-arm64": "4.62.0",
     "@types/jest": "30.0.0",
     "glob": "11.1.0",
     "husky": "8.0.3",
-    "jest": "30.3.0",
-    "jsdom": "21.1.2",
+    "jest": "30.5.2",
+    "jsdom": "27.4.0",
     "lint-staged": "15.5.2",
-    "node-gyp": "10.3.1",
-    "rulesync": "7.30.0",
-    "sherif": "1.11.1",
-    "turbo": "2.9.6"
-  },
-  "dependenciesMeta": {
-    "keytar": {
-      "built": false
-    }
+    "rulesync": "16.34.2",
+    "sherif": "1.13.0",
+    "turbo": "2.10.12"
   },
   "resolutions": {
-    "@types/react": "18.3.28",
-    "@types/react-dom": "18.3.7",
     "refractor@npm:3.6.0/prismjs": "^1.30.0",
-    "zod@^3.22.4": "3.25.76",
-    "zod@^3.25.76": "3.25.76",
-    "zod@^3.25.76 || ^4.0.0": "3.25.76",
-    "zod@^3.25 || ^4.0": "3.25.76",
-    "infinispan": "0.13.0",
-    "isolated-vm": "5.0.4",
-    "@protobufjs/inquire": "1.1.0",
-    "knex": "2.5.1",
-    "@exodus/bytes": "1.3.0",
-    "jsdom": "21.1.2"
+    "@backstage/core-components@npm:^0.18.13": "patch:@backstage/core-components@npm%3A0.18.13#~/.yarn/patches/@backstage-core-components-npm-0.18.13-4947d892c0.patch",
+    "@backstage/core-components@npm:^0.18.14": "patch:@backstage/core-components@npm%3A0.18.13#~/.yarn/patches/@backstage-core-components-npm-0.18.13-4947d892c0.patch",
+    "@backstage/frontend-app-api@npm:^0.16.7": "patch:@backstage/frontend-app-api@npm%3A0.16.7#~/.yarn/patches/@backstage-frontend-app-api-npm-0.16.7-bec820714f.patch"
   },
   "jest": {
     "testTimeout": 20000
   },
-  "packageManager": "yarn@4.16.0",
-  "dependencies": {
-    "@exodus/bytes": "1.3.0"
-  }
+  "packageManager": "yarn@4.17.1"
 }

@@ -64,15 +64,38 @@ ignore:
   - "**/build/**"
   - "**/node_modules/**"
   - "e2e-tests/**"
-  - "dynamic-plugins/wrappers/**"
   - ".claude/**"
   - "docs/**"
 
 # Flags let us view coverage per area in the Codecov dashboard.
 # - rhdh: the main monorepo Jest/Backstage CLI run
-# - install-dynamic-plugins: the pytest-based install script coverage
 # Additional flags (overlays-e2e-*, community-*) will be introduced by
 # the respective Stories under RHIDP-11866 and RHIDP-11865.
+# Components give a per-area coverage breakdown in the dashboard and in the
+# PR comment (the comment layout above already renders a `components` section).
+# Unlike flags, components are pure path-based views over the same uploads, so
+# they need no CI changes. Statuses are informational while coverage matures,
+# matching the project/patch approach above.
+component_management:
+  default_rules:
+    statuses:
+      - type: project
+        target: auto
+        informational: true
+  individual_components:
+    - component_id: backend_plugins
+      name: Backend plugins
+      paths:
+        - plugins/*/src/**
+    - component_id: backend_app
+      name: Backend app
+      paths:
+        - packages/backend/src/**
+    - component_id: frontend_app
+      name: Frontend app
+      paths:
+        - packages/app/src/**
+
 flag_management:
   default_rules:
     carryforward: true
@@ -90,10 +113,13 @@ flag_management:
         - plugins/*/src/**
         - packages/app/src/**
         - packages/backend/src/**
-        - packages/plugin-utils/src/**
-        - dynamic-plugins/_utils/src/**
       carryforward: true
-    - name: install-dynamic-plugins
+    # Paths intentionally mirror the rhdh flag — both measure the same source
+    # from different test types. Isolation relies on --flag at upload time,
+    # not on paths. If an upload omits --flag, data lands under "default".
+    - name: rhdh-e2e-frontend
       paths:
-        - scripts/install-dynamic-plugins/*.py
+        - plugins/*/src/**
+        - packages/app/src/**
+        - packages/backend/src/**
       carryforward: true

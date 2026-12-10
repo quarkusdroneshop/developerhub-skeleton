@@ -1,5 +1,10 @@
 #!/bin/bash
 
+if [[ -n "${OCP_PULL_JOBS_SOURCED:-}" ]]; then
+  return 0
+fi
+readonly OCP_PULL_JOBS_SOURCED=1
+
 # shellcheck source=.ci/pipelines/lib/log.sh
 source "$DIR"/lib/log.sh
 # shellcheck source=.ci/pipelines/lib/common.sh
@@ -20,7 +25,8 @@ handle_ocp_pull() {
 
   K8S_CLUSTER_ROUTER_BASE=$(oc get route console -n openshift-console -o=jsonpath='{.spec.host}' | sed 's/^[^.]*\.//')
   export K8S_CLUSTER_ROUTER_BASE
-  cluster_setup_ocp_helm
+
+  keycloak::deploy || return 1
   initiate_deployments "${PW_PROJECT_SHOWCASE}" "${PW_PROJECT_SHOWCASE_RBAC}"
   deploy_test_backstage_customization_provider "${NAME_SPACE}"
   local url="https://${RELEASE_NAME}-developer-hub-${NAME_SPACE}.${K8S_CLUSTER_ROUTER_BASE}"

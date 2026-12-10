@@ -18,9 +18,8 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches:
-      - main
-      - release-1.9
-      - release-1.1[0-9]
+      - 'main'
+      - 'release-[0-9]+.[0-9]+'
 
 env:
   TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha }}
@@ -38,7 +37,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -47,16 +46,20 @@ jobs:
         id: check-image
         uses: ./.github/actions/check-image-and-changes
 
+      - name: Detect Backstage bump
+        id: bump
+        uses: ./.github/actions/detect-backstage-bump
+
       - name: Setup Node.js
         if: ${{ steps.check-image.outputs.is_skipped != 'true' }}
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: '.nvmrc'
           registry-url: "https://registry.npmjs.org"
 
       - name: Setup local Turbo cache
         if: ${{ steps.check-image.outputs.is_skipped != 'true' }}
-        uses: dtinth/setup-github-actions-caching-for-turbo@cc723b4600e40a6b8815b65701d8614b91e2669e # v1
+        uses: dtinth/setup-github-actions-caching-for-turbo@cc723b4600e40a6b8815b65701d8614b91e2669e # v1.3.0
         with:
           cache-prefix: turbogha-pr-${{ github.event.number }}
 
@@ -66,13 +69,16 @@ jobs:
 
       - name: Install dependencies
         if: ${{ steps.check-image.outputs.is_skipped != 'true' }}
-        uses: backstage/actions/yarn-install@2cd6978b476cbdc39fec48346f8b6ca13199dd6a # v0.7.8
+        uses: backstage/actions/yarn-install@0d281eb2e96927466db49d4cd01d52b14809a66b # v0.7.10
         with:
           cache-prefix: ${{ runner.os }}-${{ hashFiles('.nvmrc') }}
 
+      # A Backstage bump can break packages that turbo does not see as affected.
       - name: Build packages
         if: ${{ steps.check-image.outputs.is_skipped != 'true' }}
-        run: yarn run build --continue --affected
+        env:
+          AFFECTED_FLAG: ${{ steps.bump.outputs.affected_flag }}
+        run: yarn run build --continue ${AFFECTED_FLAG:+"$AFFECTED_FLAG"}
 
   test:
     name: Test with Node.js
@@ -81,7 +87,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -89,16 +95,20 @@ jobs:
         id: check-image
         uses: ./.github/actions/check-image-and-changes
 
+      - name: Detect Backstage bump
+        id: bump
+        uses: ./.github/actions/detect-backstage-bump
+
       - name: Setup Node.js
         if: ${{ steps.check-image.outputs.is_skipped != 'true' }}
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: '.nvmrc'
           registry-url: "https://registry.npmjs.org"
 
       - name: Setup local Turbo cache
         if: ${{ steps.check-image.outputs.is_skipped != 'true' }}
-        uses: dtinth/setup-github-actions-caching-for-turbo@cc723b4600e40a6b8815b65701d8614b91e2669e # v1
+        uses: dtinth/setup-github-actions-caching-for-turbo@cc723b4600e40a6b8815b65701d8614b91e2669e # v1.3.0
         with:
           cache-prefix: turbogha-pr-${{ github.event.number }}
 
@@ -108,16 +118,9 @@ jobs:
 
       - name: Install dependencies
         if: ${{ steps.check-image.outputs.is_skipped != 'true' }}
-        uses: backstage/actions/yarn-install@2cd6978b476cbdc39fec48346f8b6ca13199dd6a # v0.7.8
+        uses: backstage/actions/yarn-install@0d281eb2e96927466db49d4cd01d52b14809a66b # v0.7.10
         with:
           cache-prefix: ${{ runner.os }}-${{ hashFiles('.nvmrc') }}
-
-      - name: Install Python dependencies
-        if: ${{ steps.check-image.outputs.is_skipped != 'true' }}
-        run: | 
-          pip install -r python/requirements-dev.txt
-          pip install -r python/requirements-build.txt
-          pip install -r python/requirements.txt
 
       - name: Run prettier
         if: ${{ steps.check-image.outputs.is_skipped != 'true' }}
@@ -134,7 +137,7 @@ jobs:
       - name: Regenerate dockerfiles
         if: ${{ steps.check-image.outputs.is_skipped != 'true' }}
         run: |
-          yarn run build:dockerfile; if [[ $(git diff --name-only | grep Dockerfile || true) != "" ]]; then \
+          yarn run build:dockerfile; if [[ $(git diff --name-only | grep -E 'Dockerfile|Containerfile' || true) != "" ]]; then \
             echo "ERROR: Workspace is dirty! Must run 'yarn build:dockerfile' and commit changes!"; exit 1; \
           fi
 
@@ -152,11 +155,12 @@ jobs:
           JEST_JUNIT_OUTPUT_DIR: ${{ runner.temp }}/test-results
           JEST_JUNIT_CLASSNAME: '{filepath}'
           JEST_JUNIT_UNIQUE_OUTPUT_NAME: 'true'
-        run: yarn run test --continue --affected -- --reporters=default --reporters=jest-junit
+          AFFECTED_FLAG: ${{ steps.bump.outputs.affected_flag }}
+        run: yarn run test --continue ${AFFECTED_FLAG:+"$AFFECTED_FLAG"} -- --reporters=default --reporters=jest-junit
 
       - name: Upload coverage to Codecov
         if: ${{ steps.check-image.outputs.is_skipped != 'true' && !cancelled() }}
-        uses: codecov/codecov-action@57e3a136b779b570ffcdbf80b3bdc90e7fab3de2 # v6.0.0
+        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v6.0.2
         with:
           flags: rhdh
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -171,31 +175,70 @@ jobs:
           directory: ${{ runner.temp }}/test-results
           fail_ci_if_error: false
 
-      - name: Run Python tests
-        if: ${{ steps.check-image.outputs.is_skipped != 'true' }}
-        run: pytest scripts/install-dynamic-plugins/test_install-dynamic-plugins.py -v --cov=scripts/install-dynamic-plugins --cov-report=lcov:coverage-install-dynamic-plugins.lcov
-
-      - name: Upload install-dynamic-plugins coverage to Codecov
-        if: ${{ steps.check-image.outputs.is_skipped != 'true' && !cancelled() }}
-        uses: codecov/codecov-action@57e3a136b779b570ffcdbf80b3bdc90e7fab3de2 # v6.0.0
+  backstage-bump-checks:
+    name: Backstage bump checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          files: coverage-install-dynamic-plugins.lcov
-          flags: install-dynamic-plugins
-          token: ${{ secrets.CODECOV_TOKEN }}
-          fail_ci_if_error: false
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Change directory to dynamic-plugins
-        if: ${{ steps.check-image.outputs.is_skipped != 'true' }}
-        run: cd ./dynamic-plugins
+      - name: Detect Backstage bump
+        id: bump
+        uses: ./.github/actions/detect-backstage-bump
 
-      - name: Install dynamic plugin dependencies
-        if: ${{ steps.check-image.outputs.is_skipped != 'true' }}
-        run: yarn install
+      - name: Setup Node.js
+        if: ${{ steps.bump.outputs.run_bump_checks == 'true' }}
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: '.nvmrc'
+          registry-url: "https://registry.npmjs.org"
 
-      - name: Test the dynamic plugin wrappers
-        if: ${{ steps.check-image.outputs.is_skipped != 'true' }}
-        run: yarn test --continue --affected
+      - name: Install dependencies
+        if: ${{ steps.bump.outputs.run_bump_checks == 'true' }}
+        uses: backstage/actions/yarn-install@0d281eb2e96927466db49d4cd01d52b14809a66b # v0.7.10
+        with:
+          cache-prefix: ${{ runner.os }}-${{ hashFiles('.nvmrc') }}
 
-      - name: Export the dynamic plugin wrappers
-        if: ${{ steps.check-image.outputs.is_skipped != 'true' }}
-        run: yarn export-dynamic --continue --affected
+      - name: Run bump check unit tests
+        if: ${{ steps.bump.outputs.run_bump_checks == 'true' }}
+        run: node --test scripts/backstage-bump-check/lib.test.mjs
+
+      - name: Snapshot PR dependencies
+        if: ${{ steps.bump.outputs.run_bump_checks == 'true' }}
+        run: node scripts/backstage-bump-check/index.mjs snapshot "$RUNNER_TEMP/bump/head"
+
+      # First parent of the merge commit, as its own worktree outside the
+      # workspace. See scripts/backstage-bump-check/README.md.
+      - name: Snapshot base branch
+        if: ${{ steps.bump.outputs.run_bump_checks == 'true' }}
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git rev-parse -q --verify HEAD^2 > /dev/null; then
+            BASE_TREE=$(git rev-parse HEAD^1)
+          else
+            BASE_TREE="$PR_BASE_SHA"
+          fi
+          echo "Base snapshot from $BASE_TREE"
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_TREE"
+          cd "$RUNNER_TEMP/base"
+          # Only .d.ts files and config:check are needed; skip dependency scripts.
+          yarn install --immutable --mode=skip-build
+          node "$GITHUB_WORKSPACE/scripts/backstage-bump-check/index.mjs" snapshot "$RUNNER_TEMP/bump/base"
+
+      - name: Compare snapshots
+        if: ${{ steps.bump.outputs.run_bump_checks == 'true' }}
+        run: node scripts/backstage-bump-check/index.mjs compare "$RUNNER_TEMP/bump/base" "$RUNNER_TEMP/bump/head" "$RUNNER_TEMP/bump/report"
+
+      - name: Upload bump report
+        if: ${{ steps.bump.outputs.run_bump_checks == 'true' && !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: backstage-bump-report
+          path: ${{ runner.temp }}/bump/report
+          if-no-files-found: ignore

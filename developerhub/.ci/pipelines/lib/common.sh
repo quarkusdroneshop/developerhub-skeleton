@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 
 # Common utility functions for pipeline scripts
-# Dependencies: oc, kubectl, lib/log.sh
+# Dependencies: oc, kubectl, jq, lib/log.sh
 
-# Prevent re-sourcing
 if [[ -n "${COMMON_LIB_SOURCED:-}" ]]; then
   return 0
 fi
@@ -73,8 +72,55 @@ common::sed_inplace() {
   return $?
 }
 
-# Calculate previous release version from current version
+# Get the release stream this run belongs to: a major.minor pair like "1.10",
+# not a bare major. 'main' takes it from package.json; 'release-x.y' from the
+# branch name.
+# Args:
+#   $1 - (optional) version_override: Specific stream to use (e.g., "1.8" for upgrade base)
+# Returns:
+#   Prints the stream (e.g., "1.10")
+common::get_release_stream() {
+  local version_override=${1:-}
+
+  if [[ -n "$version_override" ]]; then
+    echo "$version_override"
+    return 0
+  fi
+
+  if [[ -z "${RELEASE_BRANCH_NAME:-}" ]]; then
+    log::error "RELEASE_BRANCH_NAME is not set"
+    return 1
+  fi
+
+  if [[ "$RELEASE_BRANCH_NAME" == "main" ]]; then
+    # main carries no version in its name. The published tags cannot answer
+    # this either - they hold every stream anyone pushed, so "highest on quay"
+    # follows whichever stream is ahead, not this checkout's.
+    local package_json="${DIR}/../../package.json"
+    if [[ ! -f "$package_json" ]]; then
+      log::error "Cannot determine the release stream: ${package_json} not found"
+      return 1
+    fi
+
+    local release_stream
+    release_stream=$(jq -r '.version // empty' "$package_json" | grep -oE '^[0-9]+\.[0-9]+')
+    if [[ -z "$release_stream" ]]; then
+      log::error "Cannot determine the release stream: no usable .version in ${package_json}"
+      return 1
+    fi
+    echo "$release_stream"
+  elif echo "$RELEASE_BRANCH_NAME" | grep -qE '^release-[0-9]+\.[0-9]+$'; then
+    echo "$RELEASE_BRANCH_NAME" | grep -oE '[0-9]+\.[0-9]+'
+  else
+    log::error "Invalid RELEASE_BRANCH_NAME: $RELEASE_BRANCH_NAME (expected 'main' or 'release-x.y')"
+    return 1
+  fi
+}
+
+# Find the highest existing release branch below the current version.
 # Usage: prev=$(common::get_previous_release_version "1.6") # Returns: "1.5"
+#        prev=$(common::get_previous_release_version "2.0") # Returns: "1.10"
+#        prev=$(common::get_previous_release_version "2.1") # Returns: "1.10" when release-2.0 does not exist
 common::get_previous_release_version() {
   local version=$1
 
@@ -88,19 +134,49 @@ common::get_previous_release_version() {
     return 1
   fi
 
-  local major_version
-  major_version=$(echo "$version" | cut -d'.' -f1)
-  local minor_version
-  minor_version=$(echo "$version" | cut -d'.' -f2)
-
-  local previous_minor=$((minor_version - 1))
-
-  if [[ $previous_minor -lt 0 ]]; then
-    log::error "Cannot calculate previous version for $version"
+  # Ask release branches rather than computing major.minor - 1. Streams may be
+  # skipped (for example, 2.1 follows 1.10 when no release-2.0 branch exists).
+  local refs
+  if ! refs=$(cd "${TMPDIR:-/tmp}" && git ls-remote --heads \
+    "https://github.com/${REPO_OWNER:-redhat-developer}/${REPO_NAME:-rhdh}" \
+    'refs/heads/release-*' 2> /dev/null); then
+    log::error "Failed to list release branches from the remote"
     return 1
   fi
 
-  echo "${major_version}.${previous_minor}"
+  local previous_version=""
+  local candidate
+  while IFS= read -r candidate; do
+    if [[ "$candidate" == "$version" ]]; then
+      break
+    fi
+    previous_version=$candidate
+  done < <(
+    {
+      printf '%s\n' "$version"
+      printf '%s' "$refs" | sed 's|.*refs/heads/release-||' | grep -E '^[0-9]+\.[0-9]+$'
+    } | sort -uV
+  )
+
+  if [[ -z "$previous_version" ]]; then
+    log::error "Cannot calculate previous version for ${version}: no earlier release branch found"
+    return 1
+  fi
+  echo "$previous_version"
+}
+
+# Default downstream hub image repository for a release branch.
+# Args:
+#   $1 - branch: (optional) Branch to resolve; defaults to RELEASE_BRANCH_NAME
+# Maintenance branches (release-1.x) use RHEL 9 images; main / 2.y streams use RHEL 10.
+# Remove this if/else and only use RHEL10 once we have EOL'd RHDH 1.10 (after 2.2 is live, or after all the SUPPORTEX tickets expire)
+common::default_hub_image_repo() {
+  local branch="${1:-${RELEASE_BRANCH_NAME:-main}}"
+  if [[ "$branch" == release-1.* ]]; then
+    echo "rhdh/rhdh-hub-rhel9"
+  else
+    echo "rhdh/rhdh-hub-rhel10"
+  fi
 }
 
 # Generic polling helper - waits for a condition to become true
@@ -216,6 +292,10 @@ common::save_artifact() {
     log::warn "ARTIFACT_DIR not set, skipping artifact save"
     return 0
   fi
+  if [[ ! -e "$file" ]]; then
+    log::warn "Artifact path does not exist, skipping: ${file}"
+    return 0
+  fi
 
   local target_dir="${ARTIFACT_DIR}/${artifacts_subdir}"
   if [[ -n "$subdir" ]]; then
@@ -226,6 +306,24 @@ common::save_artifact() {
   rsync -a "$file" "${target_dir}/"
 }
 
+# Normalize Helm chart image fields when a digest is encoded as
+# repository "repo@sha256" plus tag "<hash>". Updates the named variables in place.
+# Args:
+#   $1 - repository variable name
+#   $2 - separator variable name (set to ":" or "@sha256:")
+# shellcheck disable=SC2034 # namerefs write through to the caller
+common::normalize_chart_image_ref() {
+  local -n out_repo=$1
+  local -n out_separator=$2
+
+  out_separator=":"
+  if [[ "${out_repo}" == *"@"* ]]; then
+    out_separator="@${out_repo##*@}:"
+    out_repo="${out_repo%@*}"
+  fi
+}
+
 # Export functions for subshell usage (e.g., timeout bash -c "...")
 export -f common::base64_encode
 export -f common::require_vars
+export -f common::normalize_chart_image_ref

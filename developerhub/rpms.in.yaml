@@ -7,25 +7,35 @@ arches:
   - x86_64
   - aarch64
 allowerasing: true
+# Lock the full dependency closure for both the full skeleton and minimal runner.
+# An image context excludes installed RPMs even when listed below. The skeleton
+# context dropped expat/libmnl/libseccomp needed by the runner (RHDHBUGS-4136);
+# the runner context caused skeleton exact-version conflicts (#5800/#5811).
+# Keep this in the input so automated lockfile regeneration preserves both stages.
+context:
+  bare: true
 contentOrigin:
   repos:
-    - repoid: ubi-9-for-$basearch-appstream-rpms
-      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os/
-    - repoid: ubi-9-for-$basearch-appstream-source-rpms
-      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/source/SRPMS
-    - repoid: ubi-9-for-$basearch-baseos-rpms
-      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os/
-    - repoid: ubi-9-for-$basearch-baseos-source-rpms
-      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/source/SRPMS
-    # - repoid: codeready-builder-for-ubi-9-$basearch-rpms
-    #   baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/codeready-builder/os/
-    #   # gpgcheck: 0
-    # - repoid: codeready-builder-for-ubi-9-$basearch-source-rpms
-    #   baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/codeready-builder/source/SRPMS
-    #   # gpgcheck: 0
+    - repoid: ubi-10-for-$basearch-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi10/10/$basearch/appstream/os/
+    - repoid: ubi-10-for-$basearch-appstream-source-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi10/10/$basearch/appstream/source/SRPMS
+    - repoid: ubi-10-for-$basearch-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi10/10/$basearch/baseos/os/
+    - repoid: ubi-10-for-$basearch-baseos-source-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi10/10/$basearch/baseos/source/SRPMS
+    # Python 3.12's setuptools wheel is in CRB rather than AppStream.
+    - repoid: codeready-builder-for-ubi-10-$basearch-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi10/10/$basearch/codeready-builder/os/
+      # gpgcheck: 0
+      includepkgs:
+        - python3-setuptools-wheel
+    - repoid: codeready-builder-for-ubi-10-$basearch-source-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi10/10/$basearch/codeready-builder/source/SRPMS
+      # gpgcheck: 0
+      includepkgs:
+        - python-setuptools
 
-moduleEnable:
-  - nodejs:24
 packages:
   - acl
   - alsa-lib
@@ -87,9 +97,7 @@ packages:
   - gdbm-libs
   - gettext
   - gettext-libs
-  - git
   - git-core
-  - git-core-doc
   - glib2
   - glibc
   - glibc-common
@@ -132,7 +140,6 @@ packages:
   - libcom_err
   - libcomps
   - libcurl-minimal
-  - libdb
   - libdnf
   - libdnf-plugin-subscription-manager
   - libdrm
@@ -159,13 +166,11 @@ packages:
   - libpkgconf
   - libpwquality
   - librepo
-  - libreport-filesystem
   - librhsm
   - libseccomp
   - libselinux
   - libsemanage
   - libsepol
-  - libsigsegv
   - libslirp
   - libsmartcols
   - libsolv
@@ -218,72 +223,8 @@ packages:
   - pam
   - pango
   - passwd
-  - pcre
   - pcre2
   - pcre2-syntax
-  - perl
-  - perl-AutoLoader
-  - perl-B
-  - perl-base
-  - perl-Carp
-  - perl-Class-Struct
-  - perl-constant
-  - perl-Data-Dumper
-  - perl-Digest
-  - perl-Digest-MD5
-  - perl-DynaLoader
-  - perl-Encode
-  - perl-Errno
-  - perl-Error
-  - perl-Exporter
-  - perl-Fcntl
-  - perl-File-Basename
-  - perl-File-Find
-  - perl-File-Path
-  - perl-File-stat
-  - perl-File-Temp
-  - perl-FileHandle
-  - perl-Getopt-Long
-  - perl-Getopt-Std
-  - perl-Git
-  - perl-HTTP-Tiny
-  - perl-interpreter
-  - perl-IO
-  - perl-IO-Socket-IP
-  - perl-IO-Socket-SSL
-  - perl-IPC-Open3
-  - perl-lib
-  - perl-libnet
-  - perl-libs
-  - perl-MIME-Base64
-  - perl-Mozilla-CA
-  - perl-mro
-  - perl-NDBM_File
-  - perl-Net-SSLeay
-  - perl-overload
-  - perl-overloading
-  - perl-parent
-  - perl-PathTools
-  - perl-Pod-Escapes
-  - perl-Pod-Perldoc
-  - perl-Pod-Simple
-  - perl-Pod-Usage
-  - perl-podlators
-  - perl-POSIX
-  - perl-Scalar-List-Utils
-  - perl-SelectSaver
-  - perl-Socket
-  - perl-Storable
-  - perl-subs
-  - perl-Symbol
-  - perl-Term-ANSIColor
-  - perl-Term-Cap
-  - perl-TermReadKey
-  - perl-Text-ParseWords
-  - perl-Text-Tabs+Wrap
-  - perl-Time-Local
-  - perl-URI
-  - perl-vars
   - pkgconf
   - pkgconf-m4
   - pkgconf-pkg-config
@@ -291,7 +232,6 @@ packages:
   - procps-ng
   - protobuf-c
   - psmisc
-  - python3-chardet
   - python3-cloud-what
   - python3-dateutil
   - python3-dbus
@@ -311,16 +251,15 @@ packages:
   - python3-rpm
   - python3-subscription-manager-rhsm
   - python3-systemd
-  - python3.11
-  - python3.11-devel
-  - python3.11-idna
-  - python3.11-pip
-  - python3.11-pip-wheel
-  - python3.11-pysocks
-  - python3.11-requests
-  - python3.11-setuptools
-  - python3.11-setuptools-wheel
-  - python3.11-urllib3
+  - python3.12
+  - python3.12-devel
+  - python3.12-idna
+  - python3.12-pip
+  - python3.12-pip-wheel
+  - python3.12-requests
+  - python3.12-setuptools
+  - python3.12-setuptools-wheel
+  - python3.12-urllib3
   - readline
   - redhat-release
   - rootfiles
@@ -337,7 +276,6 @@ packages:
   - setup
   - shadow-utils
   - skopeo
-  - slirp4netns
   - sqlite-libs
   - subscription-manager
   - subscription-manager-rhsm-certificates
@@ -359,7 +297,6 @@ packages:
   - which
   - xz
   - xz-libs
-  - yajl
   - yum
   - zlib
   - zlib-devel

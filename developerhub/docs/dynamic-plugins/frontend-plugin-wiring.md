@@ -1,5 +1,10 @@
 # Frontend Plugin Wiring
 
+> **Legacy configuration reference.** This document describes RHDH dynamic plugin frontend wiring for the **current** app shell. If you are moving to the Backstage new frontend system, use:
+>
+> - **Operators / platform admins** (YAML customization only) → [Migrating Config to the New Frontend System](migrating-config-to-new-frontend-system.md)
+> - **Plugin authors** (plugin code and `/alpha` exports) → [Migrating Plugins to the New Frontend System](migrating-plugins-to-new-frontend-system.md)
+
 Compared to the backend plugins, where mount points are defined in code and consumed by the backend plugin manager, frontend plugins require additional configuration in the `app-config.yaml`. A plugin missing this configuration will not be loaded into the application and will not be displayed.
 
 Similarly to traditional Backstage instances, there are various kinds of functionality a dynamic frontend plugin can offer:
@@ -16,7 +21,7 @@ The overall configuration is as follows:
 # dynamic-plugins-config.yaml
 plugins:
   - plugin: <plugin_path_or_url>
-    disabled: false
+    enabled: true
     pluginConfig:
       dynamicPlugins:
         frontend:
@@ -38,7 +43,7 @@ Backstage offers an internal catalog of system icons available across the applic
 # dynamic-plugins-config.yaml
 plugins:
   - plugin: <plugin_path_or_url>
-    disabled: false
+    enabled: true
     pluginConfig:
       dynamicPlugins:
         frontend:
@@ -83,7 +88,7 @@ In dynamic plugins this mechanism has changed and users are no longer allowed to
 # dynamic-plugins-config.yaml
 plugins:
   - plugin: <plugin_path_or_url>
-    disabled: false
+    enabled: true
     pluginConfig:
       dynamicPlugins:
         frontend:
@@ -128,7 +133,7 @@ Here is an example configuration specifying a custom `SidebarItem` component:
 # dynamic-plugins-config.yaml
 plugins:
   - plugin: <plugin_path_or_url>
-    disabled: false
+    enabled: true
     pluginConfig:
       dynamicPlugins:
         frontend:
@@ -151,7 +156,7 @@ Order and parent-children relationship of plugin menu items which are in main si
 # dynamic-plugins-config.yaml
 plugins:
   - plugin: <plugin_path_or_url>
-    disabled: false
+    enabled: true
     pluginConfig:
       dynamicPlugins:
         frontend:
@@ -175,7 +180,7 @@ Up to 3 levels of nested menu items are supported.
       - For `path: /docs`, the `menu_item_name` should be `docs`.
       - For `path: /metrics/users`, the `menu_item_name` should be `metrics.users`.
 
-- `icon` - Optional. Defines the icon for the menu item, which refers to a Backstage system icon. See [Backstage system icons](https://backstage.io/docs/getting-started/app-custom-theme/#icons) for the default list, or extend the icon set using dynamic plugins. RHDH also provides additional icons in its internal library. See [CommonIcons.tsx](https://github.com/redhat-developer/rhdh/blob/main/packages/app/src/components/DynamicRoot/CommonIcons.tsx) for reference. If the icon is already defined in the `dynamicRoutes` configuration under `menuItem.icon`, it can be omitted in the `menuItems` configuration.
+- `icon` - Optional. Defines the icon for the menu item, which refers to a Backstage system icon. See [Backstage system icons](https://backstage.io/docs/getting-started/app-custom-theme/#icons) for the default list and [Extending Icons Library](#extend-internal-library-of-available-icons) to extend this with dynamic plugins. If the icon is already defined in the `dynamicRoutes` configuration under `menuItem.icon`, it can be omitted in the `menuItems` configuration.
 - `title` - Optional. Specifies the display title of the menu item. This can also be omitted if it has already been defined in the `dynamicRoutes` configuration under `menuItem.text`.
 - `priority` - Optional. Defines the order in which menu items appear. The default priority is `0`, which places the item at the bottom of the list. A higher priority value will position the item higher in the sidebar.
 - `parent` - Optional. Defines the parent menu item to nest the current item under. If specified, the parent menu item must be defined somewhere else in the `menuItems` configuration of any enabled plugin.
@@ -185,7 +190,7 @@ Up to 3 levels of nested menu items are supported.
 # dynamic-plugins-config.yaml
 plugins:
   - plugin: <plugin_path_or_url>
-    disabled: false
+    enabled: true
     pluginConfig:
       dynamicPlugins:
         frontend:
@@ -227,7 +232,7 @@ Dynamic plugins offer similar functionality via `routeBindings` configuration:
 # dynamic-plugins-config.yaml
 plugins:
   - plugin: <plugin_path_or_url>
-    disabled: false
+    enabled: true
     pluginConfig:
       dynamicPlugins:
         frontend:
@@ -306,7 +311,7 @@ Here is an example of the overall configuration structure of a mount point:
 # dynamic-plugins-config.yaml
 plugins:
   - plugin: <plugin_path_or_url>
-    disabled: false
+    enabled: true
     pluginConfig:
       dynamicPlugins:
         frontend:
@@ -358,7 +363,7 @@ The context menu entry can be configured via the `props` configuration entry for
 # dynamic-plugins-config.yaml
 plugins:
   - plugin: <plugin_path_or_url>
-    disabled: false
+    enabled: true
     pluginConfig:
       dynamicPlugins:
         frontend:
@@ -401,7 +406,9 @@ Each global header entry requires the following attributes:
 
 Users can configure multiple global headers at different positions by adding entries to the `mountPoints` field.
 
-### Adding application listeners
+### Adding application listeners (legacy OFS only — obsolete for NFS)
+
+> **Obsolete for NFS.** The `application/listener` mount point was part of the legacy OFS app shell. The default NFS app (`packages/app`) has no application/listener renderer. See [Migrating RHDH Frontend Configuration to the Backstage New Frontend System](migrating-config-to-new-frontend-system.md).
 
 The users can add application listeners using the `application/listener` mount point. Below is an example that uses the aforesaid mount point:
 
@@ -417,7 +424,9 @@ dynamicPlugins:
 
 Users can configure multiple application listeners by adding entries to the `mountPoints` field.
 
-### Adding application providers
+### Adding application providers (legacy OFS only — obsolete for NFS)
+
+> **Obsolete for NFS.** The `application/provider` mount point was part of the legacy OFS app shell. The default NFS app (`packages/app`) has no application/provider renderer. See [Migrating RHDH Frontend Configuration to the Backstage New Frontend System](migrating-config-to-new-frontend-system.md).
 
 The users can add application providers using the `application/provider` mount point. Below is an example that uses the aforesaid mount point to configure a context provider:
 
@@ -586,7 +595,7 @@ Out of the box the frontend system provides an opinionated set of tabs for catal
 # dynamic-plugins-config.yaml
 plugins:
   - plugin: <plugin_path_or_url>
-    disabled: false
+    enabled: true
     pluginConfig:
       dynamicPlugins:
         frontend:
@@ -651,7 +660,7 @@ Users can add translation resources exported by plugin packages in the plugin's 
 # dynamic-plugins-config.yaml
 plugins:
   - plugin: <plugin_path_or_url>
-    disabled: false
+    enabled: true
     pluginConfig:
       dynamicPlugins:
         frontend:
@@ -667,7 +676,7 @@ Users can override default translations of a plugin with their own JSON-based tr
 # dynamic-plugins-config.yaml
 plugins:
   - plugin: <plugin_path_or_url>
-    disabled: false
+    enabled: true
     pluginConfig:
       dynamicPlugins:
         frontend:
@@ -712,7 +721,7 @@ dynamicPlugins:
 - `importName` is an optional import name that reference a `AnyApiFactory<{}>` implementation. Defaults to `default` export.
 - `module` is an optional argument which allows you to specify which set of assets you want to access within the plugin. If not provided, the default module named `PluginRoot` is used. This is the same as the key in `scalprum.exposedModules` key in plugin's `package.json`.
 
-There are a set of [API factories](https://github.com/redhat-developer/rhdh/blob/main/packages/app/src/apis.ts) already initialized by the Developer Hub application shell. These API factories can be overridden by an API factory provided by a dynamic plugin by specifying the same API ref ID, for example a dynamic plugin could export the following `AnyApiFactory<{}>` to cater for some specific use case:
+There are a set of [API factories](https://github.com/redhat-developer/rhdh/blob/main/packages/app/src/apis/apisModule.ts) already initialized by the Developer Hub application shell. These API factories can be overridden by an API factory provided by a dynamic plugin by specifying the same API ref ID, for example a dynamic plugin could export the following `AnyApiFactory<{}>` to cater for some specific use case:
 
 ```typescript
 export const customScmAuthApiFactory = createApiFactory({
@@ -810,6 +819,26 @@ A plugin can specify multiple field extensions, in which case each field extensi
 
 The Backstage TechDocs component supports specifying [custom addons](https://backstage.io/docs/features/techdocs/addons/) to extend TechDocs functionality, like rendering a component or accessing and manipulating TechDocs's DOM.
 
+### New frontend system
+
+For plugins using the new frontend system, each TechDocs addon should be exported as an individual package subpath whose default export is a `FrontendModule`. Addons are then enabled or disabled through their extension IDs in `app.extensions`:
+
+```yaml
+app:
+  extensions:
+    - addon:techdocs/report-issue
+    - addon:techdocs/light-box: false
+```
+
+The contributed TechDocs addon package uses these extension IDs:
+
+- `addon:techdocs/expandable-navigation`
+- `addon:techdocs/report-issue`
+- `addon:techdocs/text-size`
+- `addon:techdocs/light-box`
+
+Do not use the legacy `dynamicPlugins.frontend.<package>.techdocsAddons` configuration for NFS addons. That configuration is only for legacy dynamic plugin wiring.
+
 Here is an example of creating an addon:
 
 ```typescript
@@ -878,7 +907,7 @@ dynamicPlugins:
           importName: darkThemeProvider
 ```
 
-The required options mirror the [AppTheme](https://backstage.io/docs/reference/core-plugin-api.apptheme/) interface:
+The required options mirror the [AppTheme](https://backstage.io/api/stable/modules/_backstage_core-plugin-api.html) interface:
 
 - `id` A required ID value for the theme; use values of `light` or `dark` to replace the default provided themes.
 - `title` The theme name displayed to the user on the Settings page.

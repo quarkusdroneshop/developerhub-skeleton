@@ -1,5 +1,10 @@
 #!/bin/bash
 
+if [[ -n "${UTILS_SOURCED:-}" ]]; then
+  return 0
+fi
+readonly UTILS_SOURCED=1
+
 # shellcheck source=.ci/pipelines/reporting.sh
 source "${DIR}/reporting.sh"
 # shellcheck source=.ci/pipelines/lib/log.sh
@@ -10,8 +15,6 @@ source "${DIR}/lib/common.sh"
 source "${DIR}/lib/operators.sh"
 # shellcheck source=.ci/pipelines/lib/k8s-wait.sh
 source "${DIR}/lib/k8s-wait.sh"
-# shellcheck source=.ci/pipelines/lib/orchestrator.sh
-source "${DIR}/lib/orchestrator.sh"
 # shellcheck source=.ci/pipelines/lib/helm.sh
 source "${DIR}/lib/helm.sh"
 # shellcheck source=.ci/pipelines/lib/namespace.sh
@@ -20,9 +23,10 @@ source "${DIR}/lib/namespace.sh"
 source "${DIR}/lib/config.sh"
 # shellcheck source=.ci/pipelines/lib/testing.sh
 source "${DIR}/lib/testing.sh"
+# shellcheck source=.ci/pipelines/lib/keycloak.sh
+source "${DIR}/lib/keycloak.sh"
 
 # Constants
-PIPELINES_OPERATOR_WEBHOOK="tekton-pipelines-webhook"
 
 # Override GitHub App env vars (showcase and RBAC) with prefixed versions for the same pair index.
 # Usage: override_github_app_env_with_prefix <PREFIX>
@@ -158,47 +162,6 @@ save_all_pod_logs() {
   set -e
 }
 
-# ==============================================================================
-# Orchestrator Functions - Delegate to lib/orchestrator.sh
-# ==============================================================================
-should_skip_orchestrator() { orchestrator::should_skip; }
-
-disable_orchestrator_plugins_in_values() {
-  orchestrator::disable_plugins_in_values "$@"
-  return $?
-}
-
-# ==============================================================================
-# Operator Functions - Delegate to lib/operators.sh
-# ==============================================================================
-install_subscription() { operator::install_subscription "$@"; }
-
-check_operator_status() { operator::check_status "$@"; }
-
-# Installs the Crunchy Postgres Operator
-# Args: platform ("ocp" or "k8s", default: "ocp")
-install_crunchy_postgres_operator() {
-  local platform=${1:-ocp}
-  install_subscription crunchy-postgres-operator openshift-operators v5 crunchy-postgres-operator certified-operators openshift-marketplace
-}
-
-# Waits for the Crunchy Postgres Operator to be ready
-# Args: platform ("ocp" or "k8s", default: "ocp")
-waitfor_crunchy_postgres_operator() {
-  local platform=${1:-ocp}
-  local namespace="openshift-operators"
-  [[ "$platform" == "k8s" ]] && namespace="operators"
-
-  check_operator_status 300 "$namespace" "Crunchy Postgres for Kubernetes" "Succeeded"
-  k8s_wait::crd "postgresclusters.postgres-operator.crunchydata.com" 120 5 || return 1
-}
-
-# Backward compatibility shims
-install_crunchy_postgres_ocp_operator() { install_crunchy_postgres_operator "ocp"; }
-install_crunchy_postgres_k8s_operator() { install_crunchy_postgres_operator "k8s"; }
-waitfor_crunchy_postgres_ocp_operator() { waitfor_crunchy_postgres_operator "ocp"; }
-waitfor_crunchy_postgres_k8s_operator() { waitfor_crunchy_postgres_operator "k8s"; }
-
 # Create the postgres-cred secret in a target namespace.
 # Accepts key=value pairs as positional args for additional/override literals.
 # Usage: create_postgres_cred_secret <namespace> <host> <password> [extra_key=value ...]
@@ -214,7 +177,7 @@ create_postgres_cred_secret() {
   if ! oc create secret generic postgres-cred \
     --from-literal=POSTGRES_PASSWORD="${password}" \
     --from-literal=POSTGRES_PORT="5432" \
-    --from-literal=POSTGRES_USER="janus-idp" \
+    --from-literal=POSTGRES_USER="rhdh" \
     --from-literal=POSTGRES_HOST="${host}" \
     --from-literal=PGSSLMODE="require" \
     --from-literal=NODE_EXTRA_CA_CERTS="/opt/app-root/src/postgres-crt.pem" \
@@ -225,92 +188,127 @@ create_postgres_cred_secret() {
   fi
 }
 
+# Generate a CA and a server certificate for the external PostgreSQL Service.
+# Usage: generate_external_postgres_certs <output_dir> <service_name> <namespace>
+# Writes ca.crt, tls.crt and tls.key to output_dir.
+generate_external_postgres_certs() {
+  local out_dir=$1 service=$2 namespace=$3
+
+  openssl ecparam -name prime256v1 -genkey -noout -out "${out_dir}/ca.key" || return 1
+  openssl req -x509 -new -key "${out_dir}/ca.key" -sha256 -days 30 \
+    -subj "/O=RHDH-CI/CN=RHDH CI external PostgreSQL CA" \
+    -out "${out_dir}/ca.crt" || return 1
+
+  openssl ecparam -name prime256v1 -genkey -noout -out "${out_dir}/tls.key" || return 1
+  openssl req -new -key "${out_dir}/tls.key" -subj "/O=RHDH-CI/CN=${service}" \
+    -out "${out_dir}/tls.csr" || return 1
+  cat > "${out_dir}/tls_ext.cnf" << EOF
+basicConstraints = CA:FALSE
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:${service}, DNS:${service}.${namespace}, DNS:${service}.${namespace}.svc, DNS:${service}.${namespace}.svc.cluster.local
+EOF
+  openssl x509 -req -in "${out_dir}/tls.csr" -CA "${out_dir}/ca.crt" -CAkey "${out_dir}/ca.key" \
+    -CAcreateserial -days 30 -sha256 -extfile "${out_dir}/tls_ext.cnf" \
+    -out "${out_dir}/tls.crt" || return 1
+}
+
+# Deploy the external PostgreSQL (registry.redhat.io/rhel9/postgresql-18) with TLS
+# in NAME_SPACE_POSTGRES_DB and create the connection secrets in the given project.
 configure_external_postgres_db() {
   local project=$1
-  local max_attempts=60 # 5 minutes total (60 attempts × 5 seconds)
-  local wait_interval=5
+  local db_name="postgress-external-db"
+  local db_namespace="${NAME_SPACE_POSTGRES_DB}"
+  local service="${db_name}-primary"
+  local cert_secret="${db_name}-cluster-cert"
+  local user_secret="${db_name}-pguser-rhdh"
 
-  log::info "Creating PostgresCluster in namespace ${NAME_SPACE_POSTGRES_DB}..."
+  common::require_vars "NAME_SPACE_POSTGRES_DB" "REGISTRY_REDHAT_IO_SERVICE_ACCOUNT_DOCKERCONFIGJSON" || return 1
 
-  # Validate oc apply command execution
-  if ! oc apply -f "${DIR}/resources/postgres-db/postgres.yaml" --namespace="${NAME_SPACE_POSTGRES_DB}"; then
-    log::error "Failed to create PostgresCluster"
+  local cert_dir
+  cert_dir=$(mktemp -d)
+
+  # The image is pulled from registry.redhat.io, which requires authentication.
+  namespace::create_dockerconfigjson_secret "${db_namespace}" "rh-pull-secret" "${REGISTRY_REDHAT_IO_SERVICE_ACCOUNT_DOCKERCONFIGJSON}" || return 1
+
+  # Reuse existing certificates and credentials so a second call in the same job
+  # (for example when the same database also backs the runtime namespace) does
+  # not rotate the credentials of a running database.
+  if oc get secret "${cert_secret}" -n "${db_namespace}" &> /dev/null; then
+    log::info "Reusing existing ${cert_secret} secret"
+  else
+    log::info "Generating TLS certificates for ${service}.${db_namespace}"
+    if ! generate_external_postgres_certs "${cert_dir}" "${service}" "${db_namespace}"; then
+      log::error "Failed to generate PostgreSQL TLS certificates"
+      return 1
+    fi
+    if ! oc create secret generic "${cert_secret}" \
+      --from-file=ca.crt="${cert_dir}/ca.crt" \
+      --from-file=tls.crt="${cert_dir}/tls.crt" \
+      --from-file=tls.key="${cert_dir}/tls.key" \
+      --namespace="${db_namespace}"; then
+      log::error "Failed to create ${cert_secret} secret"
+      return 1
+    fi
+  fi
+
+  if oc get secret "${user_secret}" -n "${db_namespace}" &> /dev/null; then
+    log::info "Reusing existing ${user_secret} secret"
+  elif ! oc create secret generic "${user_secret}" \
+    --from-literal=user="rhdh" \
+    --from-literal=password="$(openssl rand -hex 24)" \
+    --from-literal=postgres-password="$(openssl rand -hex 24)" \
+    --namespace="${db_namespace}"; then
+    log::error "Failed to create ${user_secret} secret"
     return 1
   fi
 
-  # Wait for cluster cert secret (usually created quickly)
-  log::info "Waiting for cluster certificate secret..."
-  if ! common::poll_until \
-    "oc get secret postgress-external-db-cluster-cert -n '${NAME_SPACE_POSTGRES_DB}'" \
-    "$max_attempts" "$wait_interval" \
-    "Cluster certificate secret found"; then
+  log::info "Deploying external PostgreSQL in namespace ${db_namespace}..."
+  if ! oc apply -f "${DIR}/resources/postgres-db/postgres.yaml" --namespace="${db_namespace}"; then
+    log::error "Failed to apply external PostgreSQL resources"
     return 1
   fi
 
-  # Extract cluster certificates
-  oc get secret postgress-external-db-cluster-cert -n "${NAME_SPACE_POSTGRES_DB}" -o jsonpath='{.data.ca\.crt}' | base64 --decode > postgres-ca || {
-    log::error "Failed to extract ca.crt"
+  if ! oc rollout status "statefulset/${db_name}" -n "${db_namespace}" --timeout=10m; then
+    log::error "External PostgreSQL did not become ready"
+    oc get pods -n "${db_namespace}" -o wide || true
+    oc describe pod "${db_name}-0" -n "${db_namespace}" || true
+    oc logs "${db_name}-0" -n "${db_namespace}" --all-containers --tail=100 || true
     return 1
-  }
-  oc get secret postgress-external-db-cluster-cert -n "${NAME_SPACE_POSTGRES_DB}" -o jsonpath='{.data.tls\.crt}' | base64 --decode > postgres-tls-crt || {
-    log::error "Failed to extract tls.crt"
-    return 1
-  }
-  oc get secret postgress-external-db-cluster-cert -n "${NAME_SPACE_POSTGRES_DB}" -o jsonpath='{.data.tls\.key}' | base64 --decode > postgres-tls-key || {
-    log::error "Failed to extract tls.key"
-    return 1
-  }
+  fi
 
-  # Validate secret creation
-  if ! oc create secret generic postgress-external-db-cluster-cert \
-    --from-file=ca.crt=postgres-ca \
-    --from-file=tls.crt=postgres-tls-crt \
-    --from-file=tls.key=postgres-tls-key \
+  # Copy the certificates to the RHDH namespace (mounted by the showcase-rbac Helm values)
+  if ! oc extract "secret/${cert_secret}" -n "${db_namespace}" --to="${cert_dir}" --confirm > /dev/null; then
+    log::error "Failed to extract certificates from ${cert_secret}"
+    return 1
+  fi
+
+  if ! oc create secret generic "${cert_secret}" \
+    --from-file=ca.crt="${cert_dir}/ca.crt" \
+    --from-file=tls.crt="${cert_dir}/tls.crt" \
+    --from-file=tls.key="${cert_dir}/tls.key" \
     --dry-run=client -o yaml | oc apply -f - --namespace="${project}"; then
     log::error "Failed to create cluster certificate secret"
     return 1
   fi
 
-  # Create postgres-crt secret for Backstage deployment (Helm/Operator)
-  # This secret is referenced by rhdh-start-runtime.yaml and values-showcase-postgres.yaml
   if ! oc create secret generic postgres-crt \
-    --from-file=postgres-crt.pem=postgres-ca \
+    --from-file=postgres-crt.pem="${cert_dir}/ca.crt" \
     --dry-run=client -o yaml | oc apply -f - --namespace="${project}"; then
     log::error "Failed to create postgres-crt secret"
     return 1
   fi
+  rm -rf "${cert_dir}"
 
-  # Wait for USER secret (this is the critical one that causes CI failures!)
-  log::info "Waiting for PostgreSQL user secret 'postgress-external-db-pguser-janus-idp'..."
-  log::info "This secret is created by the Crunchy Postgres operator after the database is ready"
-  if ! common::poll_until \
-    "oc get secret postgress-external-db-pguser-janus-idp -n '${NAME_SPACE_POSTGRES_DB}'" \
-    "$max_attempts" "$wait_interval" \
-    "PostgreSQL user secret found"; then
-    log::error "This usually means the Crunchy Postgres operator failed to create the user"
-    log::info "Checking PostgresCluster status..."
-    oc describe postgrescluster postgress-external-db -n "${NAME_SPACE_POSTGRES_DB}" || true
-    log::info "Checking operator logs..."
-    oc logs -n "${NAME_SPACE_POSTGRES_DB}" -l postgres-operator.crunchydata.com/cluster=postgress-external-db --tail=50 || true
+  local pg_password pg_host
+  if ! pg_password=$(oc get secret "${user_secret}" -n "${db_namespace}" -o go-template='{{.data.password | base64decode}}') \
+    || [[ -z "${pg_password}" ]]; then
+    log::error "Failed to read the password from ${user_secret}"
     return 1
   fi
+  pg_host="${service}.${db_namespace}.svc.cluster.local"
 
-  # Wait for PostgreSQL pods to be Running (needed for schema-mode tests)
-  log::info "Waiting for PostgreSQL pods to be Running..."
-  if ! common::poll_until \
-    "oc get pods -n '${NAME_SPACE_POSTGRES_DB}' -l 'postgres-operator.crunchydata.com/cluster=postgress-external-db,postgres-operator.crunchydata.com/data=postgres' --field-selector=status.phase=Running -o name 2>/dev/null | grep -q pod/" \
-    "$max_attempts" "$wait_interval" \
-    "PostgreSQL pod is Running"; then
-    log::warn "PostgreSQL pod not Running yet; schema-mode tests may skip"
-    # Don't fail here - the database might work fine, just schema tests won't run
-  fi
-
-  # Now we can safely get the password (decode from base64 since K8s .data is always base64-encoded)
-  local pg_password pg_host
-  pg_password=$(oc get secret/postgress-external-db-pguser-janus-idp -n "${NAME_SPACE_POSTGRES_DB}" -o jsonpath='{.data.password}' | base64 --decode)
-  pg_host="postgress-external-db-primary.${NAME_SPACE_POSTGRES_DB}.svc.cluster.local"
-
-  create_postgres_cred_secret "${project}" "${pg_host}" "${pg_password}"
+  create_postgres_cred_secret "${project}" "${pg_host}" "${pg_password}" || return 1
 
   log::success "External PostgreSQL database configured successfully!"
 }
@@ -364,6 +362,10 @@ apply_yaml_files() {
     "rbac-policy.csv=$dir/resources/config_map/rbac-policy.csv" \
     "conditional-policies.yaml=$dir/resources/config_map/conditional-policies.yaml"
 
+  # The chart's default-deny NetworkPolicies block the plain-HTTP proxy targets
+  # CI relies on; add a CI-only egress allowance for the backend pod.
+  oc apply -f "$dir/resources/network_policy/netpol-ci-allow-backend-egress.yaml" --namespace="${project}"
+
   rm -rf "${tmpdir}"
 }
 
@@ -401,65 +403,12 @@ uninstall_olm() { operator::uninstall_olm "$@"; }
 # ==============================================================================
 # Cluster Setup Functions
 # These functions configure the cluster for different deployment types
-# Orchestrator functions are delegated to lib/orchestrator.sh
 # ==============================================================================
-
-install_orchestrator_infra_chart() {
-  orchestrator::install_infra_chart
-  return $?
-}
-
-deploy_orchestrator_workflows() {
-  orchestrator::deploy_workflows "$@"
-  return $?
-}
-
-deploy_orchestrator_workflows_operator() {
-  orchestrator::deploy_workflows_operator "$@"
-  return $?
-}
-
-enable_orchestrator_plugins_op() {
-  orchestrator::enable_plugins_operator "$@"
-  return $?
-}
-
-cluster_setup_ocp_helm() {
-  operator::install_pipelines
-
-  # Wait for OpenShift Pipelines to be ready before proceeding
-  log::info "Waiting for OpenShift Pipelines to be ready..."
-  k8s_wait::deployment "${OPERATOR_NAMESPACE}" "pipelines" 30 10 || return 1
-  k8s_wait::endpoint "${PIPELINES_OPERATOR_WEBHOOK}" "openshift-pipelines" 1800 10 || return 1
-
-  operator::install_postgres_ocp
-
-  # Skip orchestrator infra installation based on job type (see should_skip_orchestrator)
-  if should_skip_orchestrator; then
-    echo "Skipping orchestrator-infra installation on this job: ${JOB_NAME}"
-  else
-    install_orchestrator_infra_chart
-  fi
-}
-
-cluster_setup_ocp_operator() {
-  operator::install_pipelines
-
-  # Wait for OpenShift Pipelines to be ready before proceeding
-  log::info "Waiting for OpenShift Pipelines to be ready..."
-  k8s_wait::deployment "${OPERATOR_NAMESPACE}" "pipelines" 30 10 || return 1
-  k8s_wait::endpoint "${PIPELINES_OPERATOR_WEBHOOK}" "openshift-pipelines" 1800 10 || return 1
-
-  operator::install_postgres_ocp
-  operator::install_serverless
-  operator::install_serverless_logic
-}
 
 cluster_setup_k8s_operator() {
   operator::install_olm
   # Install Tekton Pipelines for K8s deployments (AKS/EKS/GKE) for topology tests to work
   operator::install_tekton
-  # operator::install_postgres_k8s # Works with K8s but disabled in values file
 }
 
 cluster_setup_k8s_helm() {
@@ -467,7 +416,6 @@ cluster_setup_k8s_helm() {
   log::info "Installing Tekton Pipelines for K8s Helm deployment"
   # operator::install_olm
   operator::install_tekton
-  # operator::install_postgres_k8s # Works with K8s but disabled in values file
 }
 
 # ==============================================================================
@@ -475,7 +423,7 @@ cluster_setup_k8s_helm() {
 # Functions: base_deployment, rbac_deployment, initiate_deployments,
 #            base_deployment_osd_gcp, rbac_deployment_osd_gcp, initiate_deployments_osd_gcp,
 #            initiate_upgrade_base_deployments, initiate_upgrade_deployments,
-#            initiate_runtime_deployment, initiate_sanity_plugin_checks_deployment,
+#            initiate_sanity_plugin_checks_deployment,
 #            apply_yaml_files, deploy_test_backstage_customization_provider,
 #            deploy_redis_cache, configure_external_postgres_db
 # ==============================================================================
@@ -492,28 +440,7 @@ base_deployment() {
   local rhdh_base_url="https://${RELEASE_NAME}-developer-hub-${NAME_SPACE}.${K8S_CLUSTER_ROUTER_BASE}"
   apply_yaml_files "${DIR}" "${NAME_SPACE}" "${rhdh_base_url}"
   log::info "Deploying image from repository: ${IMAGE_REGISTRY}/${IMAGE_REPO}, TAG_NAME: ${TAG_NAME}, in NAME_SPACE: ${NAME_SPACE}"
-
-  if should_skip_orchestrator; then
-    local merged_pr_value_file="/tmp/merged-values_showcase_PR.yaml"
-    helm::merge_values "merge" "${DIR}/value_files/${HELM_CHART_VALUE_FILE_NAME}" "${DIR}/value_files/diff-values_showcase_PR.yaml" "${merged_pr_value_file}"
-    disable_orchestrator_plugins_in_values "${merged_pr_value_file}"
-
-    common::save_artifact "${artifacts_subdir}" "${merged_pr_value_file}" || true
-    # shellcheck disable=SC2046
-    helm upgrade -i "${RELEASE_NAME}" -n "${NAME_SPACE}" \
-      "${HELM_CHART_URL}" --version "${CHART_VERSION}" \
-      -f "${merged_pr_value_file}" \
-      --set global.clusterRouterBase="${K8S_CLUSTER_ROUTER_BASE}" \
-      $(helm::get_image_params)
-  else
-    helm::install "${RELEASE_NAME}" "${NAME_SPACE}" "${HELM_CHART_VALUE_FILE_NAME}"
-  fi
-
-  if should_skip_orchestrator; then
-    log::warn "Skipping orchestrator workflows deployment on PR job: ${JOB_NAME}"
-  else
-    deploy_orchestrator_workflows "${NAME_SPACE}"
-  fi
+  helm::install "${RELEASE_NAME}" "${NAME_SPACE}" "${HELM_CHART_VALUE_FILE_NAME}"
 }
 
 rbac_deployment() {
@@ -522,56 +449,14 @@ rbac_deployment() {
 
   namespace::configure "${NAME_SPACE_POSTGRES_DB}"
   namespace::configure "${NAME_SPACE_RBAC}"
-  configure_external_postgres_db "${NAME_SPACE_RBAC}"
-
-  # Wait for PostgreSQL to be fully ready before deploying RBAC instance
-  # This ensures the sonataflow database creation job can connect immediately
-  log::info "Waiting for external PostgreSQL to be ready..."
-  if ! k8s_wait::deployment "${NAME_SPACE_POSTGRES_DB}" "postgress-external-db" 10 10; then
-    log::error "PostgreSQL deployment failed to become ready"
-    return 1
-  fi
+  # Waits for the StatefulSet rollout, so the RBAC instance can connect immediately
+  configure_external_postgres_db "${NAME_SPACE_RBAC}" || return 1
 
   # Initiate rbac instance deployment.
   local rbac_rhdh_base_url="https://${RELEASE_NAME_RBAC}-developer-hub-${NAME_SPACE_RBAC}.${K8S_CLUSTER_ROUTER_BASE}"
   apply_yaml_files "${DIR}" "${NAME_SPACE_RBAC}" "${rbac_rhdh_base_url}"
   log::info "Deploying image from repository: ${IMAGE_REGISTRY}/${IMAGE_REPO}, TAG_NAME: ${TAG_NAME}, in NAME_SPACE: ${RELEASE_NAME_RBAC}"
-  if should_skip_orchestrator; then
-    local merged_pr_rbac_value_file="/tmp/merged-values_showcase-rbac_PR.yaml"
-    helm::merge_values "merge" "${DIR}/value_files/${HELM_CHART_RBAC_VALUE_FILE_NAME}" "${DIR}/value_files/diff-values_showcase-rbac_PR.yaml" "${merged_pr_rbac_value_file}"
-    disable_orchestrator_plugins_in_values "${merged_pr_rbac_value_file}"
-
-    common::save_artifact "${artifacts_subdir}" "${merged_pr_rbac_value_file}" || true
-    # shellcheck disable=SC2046
-    helm upgrade -i "${RELEASE_NAME_RBAC}" -n "${NAME_SPACE_RBAC}" \
-      "${HELM_CHART_URL}" --version "${CHART_VERSION}" \
-      -f "${merged_pr_rbac_value_file}" \
-      --set global.clusterRouterBase="${K8S_CLUSTER_ROUTER_BASE}" \
-      $(helm::get_image_params)
-  else
-    helm::install "${RELEASE_NAME_RBAC}" "${NAME_SPACE_RBAC}" "${HELM_CHART_RBAC_VALUE_FILE_NAME}"
-  fi
-
-  # NOTE: This is a workaround to allow the sonataflow platform to connect to the external postgres db using ssl.
-  if should_skip_orchestrator; then
-    log::warn "Skipping sonataflow (orchestrator) external DB SSL workaround on PR job: ${JOB_NAME}"
-  else
-    # Wait for the sonataflow database creation job to complete with robust error handling
-    if ! k8s_wait::job "${NAME_SPACE_RBAC}" "${RELEASE_NAME_RBAC}-create-sonataflow-database" 10 10; then
-      echo "❌ Failed to create sonataflow database. Aborting RBAC deployment."
-      return 1
-    fi
-    oc -n "${NAME_SPACE_RBAC}" patch sfp sonataflow-platform --type=merge \
-      -p '{"spec":{"services":{"jobService":{"podTemplate":{"container":{"env":[{"name":"QUARKUS_DATASOURCE_REACTIVE_POSTGRESQL_SSL_MODE","value":"allow"},{"name":"QUARKUS_DATASOURCE_REACTIVE_TRUST_ALL","value":"true"}]}}}}}}'
-    oc rollout restart deployment/sonataflow-platform-jobs-service -n "${NAME_SPACE_RBAC}"
-  fi
-
-  # initiate orchestrator workflows deployment
-  if should_skip_orchestrator; then
-    log::warn "Skipping orchestrator workflows deployment on PR job: ${JOB_NAME}"
-  else
-    deploy_orchestrator_workflows "${NAME_SPACE_RBAC}"
-  fi
+  helm::install "${RELEASE_NAME_RBAC}" "${NAME_SPACE_RBAC}" "${HELM_CHART_RBAC_VALUE_FILE_NAME}"
 }
 
 # Run base_deployment and rbac_deployment in parallel.
@@ -646,7 +531,7 @@ initiate_deployments() {
     rbac_deployment "${rbac_artifacts_subdir}"
 }
 
-# OSD-GCP specific deployment functions that merge diff files and skip orchestrator workflows
+# OSD-GCP specific deployment functions that merge diff files
 base_deployment_osd_gcp() {
   common::require_vars "RELEASE_NAME" "TAG_NAME" "IMAGE_REGISTRY" "IMAGE_REPO" "K8S_CLUSTER_ROUTER_BASE" || return 1
   local artifacts_subdir=$1
@@ -659,21 +544,9 @@ base_deployment_osd_gcp() {
   local rhdh_base_url="https://${RELEASE_NAME}-developer-hub-${NAME_SPACE}.${K8S_CLUSTER_ROUTER_BASE}"
   apply_yaml_files "${DIR}" "${NAME_SPACE}" "${rhdh_base_url}"
 
-  # Merge base values with OSD-GCP diff file
-  helm::merge_values "merge" "${DIR}/value_files/${HELM_CHART_VALUE_FILE_NAME}" "${DIR}/value_files/${HELM_CHART_OSD_GCP_DIFF_VALUE_FILE_NAME}" "/tmp/merged-values_showcase_OSD-GCP.yaml"
-  common::save_artifact "${artifacts_subdir}" "/tmp/merged-values_showcase_OSD-GCP.yaml"
-
   log::info "Deploying image from repository: ${IMAGE_REGISTRY}/${IMAGE_REPO}, TAG_NAME: ${TAG_NAME}, in NAME_SPACE: ${NAME_SPACE}"
 
-  # shellcheck disable=SC2046
-  helm upgrade -i "${RELEASE_NAME}" -n "${NAME_SPACE}" \
-    "${HELM_CHART_URL}" --version "${CHART_VERSION}" \
-    -f "/tmp/merged-values_showcase_OSD-GCP.yaml" \
-    --set global.clusterRouterBase="${K8S_CLUSTER_ROUTER_BASE}" \
-    $(helm::get_image_params)
-
-  # Skip orchestrator workflows deployment for OSD-GCP
-  log::warn "Skipping orchestrator workflows deployment on OSD-GCP environment"
+  helm::install "${RELEASE_NAME}" "${NAME_SPACE}" "${HELM_CHART_VALUE_FILE_NAME}"
 }
 
 rbac_deployment_osd_gcp() {
@@ -682,27 +555,15 @@ rbac_deployment_osd_gcp() {
 
   namespace::configure "${NAME_SPACE_POSTGRES_DB}"
   namespace::configure "${NAME_SPACE_RBAC}"
-  configure_external_postgres_db "${NAME_SPACE_RBAC}"
+  configure_external_postgres_db "${NAME_SPACE_RBAC}" || return 1
 
   # Initiate rbac instance deployment.
   local rbac_rhdh_base_url="https://${RELEASE_NAME_RBAC}-developer-hub-${NAME_SPACE_RBAC}.${K8S_CLUSTER_ROUTER_BASE}"
   apply_yaml_files "${DIR}" "${NAME_SPACE_RBAC}" "${rbac_rhdh_base_url}"
 
-  # Merge RBAC values with OSD-GCP diff file
-  helm::merge_values "merge" "${DIR}/value_files/${HELM_CHART_RBAC_VALUE_FILE_NAME}" "${DIR}/value_files/${HELM_CHART_RBAC_OSD_GCP_DIFF_VALUE_FILE_NAME}" "/tmp/merged-values_showcase-rbac_OSD-GCP.yaml"
-  common::save_artifact "${artifacts_subdir}" "/tmp/merged-values_showcase-rbac_OSD-GCP.yaml"
-
   log::info "Deploying image from repository: ${IMAGE_REGISTRY}/${IMAGE_REPO}, TAG_NAME: ${TAG_NAME}, in NAME_SPACE: ${RELEASE_NAME_RBAC}"
 
-  # shellcheck disable=SC2046
-  helm upgrade -i "${RELEASE_NAME_RBAC}" -n "${NAME_SPACE_RBAC}" \
-    "${HELM_CHART_URL}" --version "${CHART_VERSION}" \
-    -f "/tmp/merged-values_showcase-rbac_OSD-GCP.yaml" \
-    --set global.clusterRouterBase="${K8S_CLUSTER_ROUTER_BASE}" \
-    $(helm::get_image_params)
-
-  # Skip orchestrator workflows deployment for OSD-GCP
-  log::warn "Skipping orchestrator workflows deployment on OSD-GCP RBAC environment"
+  helm::install "${RELEASE_NAME_RBAC}" "${NAME_SPACE_RBAC}" "${HELM_CHART_RBAC_VALUE_FILE_NAME}"
 }
 
 initiate_deployments_osd_gcp() {
@@ -716,15 +577,22 @@ initiate_deployments_osd_gcp() {
 }
 
 # install base RHDH deployment before upgrade
+# Args:
+#   $1 - release_name: The Helm release name
+#   $2 - namespace: The namespace for the baseline deployment
+#   $3 - url: The RHDH URL
+#   $4 - artifacts_subdir: Subdirectory for upgrade artifacts
+#   $5 - previous_release_version: Required baseline release stream
 initiate_upgrade_base_deployments() {
   local release_name=$1
   local namespace=$2
   local url=$3
+  local artifacts_subdir=$4
+  local previous_release_version=${5:-}
+
+  common::require_vars previous_release_version || return 1
 
   log::info "Initiating base RHDH deployment before upgrade"
-
-  test_run_tracker::register "$namespace"
-  test_run_tracker::mark_deploy_success
 
   namespace::configure "${namespace}"
 
@@ -735,59 +603,65 @@ initiate_upgrade_base_deployments() {
   apply_yaml_files "${DIR}" "${namespace}" "${url}"
   log::info "Deploying image from base repository: ${IMAGE_REGISTRY}/${IMAGE_REPO_BASE}, TAG_NAME_BASE: ${TAG_NAME_BASE}, in NAME_SPACE: ${namespace}"
 
-  # Get dynamic value file path based on previous release version
   local previous_release_value_file
-  previous_release_value_file=$(helm::get_previous_release_values "showcase")
-  echo "Using dynamic value file: ${previous_release_value_file}"
+  previous_release_value_file=$(helm::get_previous_release_values "showcase" "${previous_release_version}") || return 1
+  common::save_artifact "${artifacts_subdir}/baseline" \
+    "${previous_release_value_file}" || true
 
+  local -a chart_params
+  if [[ "${CHART_VERSION_BASE}" == 1.* ]]; then
+    chart_params=(
+      --set "global.clusterRouterBase=${K8S_CLUSTER_ROUTER_BASE}"
+      --set "upstream.backstage.image.registry=${IMAGE_REGISTRY}"
+      --set "upstream.backstage.image.repository=${IMAGE_REPO_BASE}"
+      --set "upstream.backstage.image.tag=${TAG_NAME_BASE}"
+    )
+  else
+    chart_params=(
+      --set "openshift.clusterRouterBase=${K8S_CLUSTER_ROUTER_BASE}"
+      --set "image.registry=${IMAGE_REGISTRY}"
+      --set "image.repository=${IMAGE_REPO_BASE}"
+      --set "image.tag=${TAG_NAME_BASE}"
+      --set image.digest=
+    )
+  fi
+
+  local status=0
   helm upgrade -i "${release_name}" -n "${namespace}" \
     "${HELM_CHART_URL}" --version "${CHART_VERSION_BASE}" \
     -f "${previous_release_value_file}" \
-    --set global.clusterRouterBase="${K8S_CLUSTER_ROUTER_BASE}" \
-    --set upstream.backstage.image.registry="${IMAGE_REGISTRY}" \
-    --set upstream.backstage.image.repository="${IMAGE_REPO_BASE}" \
-    --set upstream.backstage.image.tag="${TAG_NAME_BASE}"
+    "${chart_params[@]}" || status=$?
+  rm -f "${previous_release_value_file}"
+  return "${status}"
 }
 
 initiate_upgrade_deployments() {
-  local _release_name=$1 # unused, kept for interface compatibility
+  local release_name=$1
   local namespace=$2
   local _url=$3 # unused, kept for interface compatibility
+  local backstage_replicas=${4:-}
   local wait_upgrade="10m"
+  local -a extra_params=()
+
+  if [[ -n "${backstage_replicas}" ]]; then
+    extra_params+=(--set "replicaCount=${backstage_replicas}")
+  fi
 
   log::info "Initiating upgrade deployment"
   cd "${DIR}" || return 1
 
-  helm::merge_values "merge" "${DIR}/value_files/${HELM_CHART_VALUE_FILE_NAME}" "${DIR}/value_files/diff-values_showcase_upgrade.yaml" "/tmp/merged_value_file.yaml"
-  log::info "Deploying image from repository: ${IMAGE_REGISTRY}/${IMAGE_REPO}, TAG_NAME: ${TAG_NAME}, in NAME_SPACE: ${NAME_SPACE}"
-
-  helm upgrade -i "${RELEASE_NAME}" -n "${NAME_SPACE}" \
-    "${HELM_CHART_URL}" --version "${CHART_VERSION}" \
-    -f "/tmp/merged_value_file.yaml" \
-    --set global.clusterRouterBase="${K8S_CLUSTER_ROUTER_BASE}" \
-    --set upstream.backstage.image.registry="${IMAGE_REGISTRY}" \
-    --set upstream.backstage.image.repository="${IMAGE_REPO}" \
-    --set upstream.backstage.image.tag="${TAG_NAME}" \
-    --wait --timeout=${wait_upgrade}
-
-  oc get pods -n "${namespace}"
-  save_all_pod_logs "$namespace"
-}
-
-initiate_runtime_deployment() {
-  local release_name=$1
-  local namespace=$2
-  namespace::configure "${namespace}"
-  helm::uninstall "${namespace}" "${release_name}"
-
-  oc apply -f "$DIR/resources/postgres-db/dynamic-plugins-root-PVC.yaml" -n "${namespace}"
+  log::info "Deploying image from repository: ${IMAGE_REGISTRY}/${IMAGE_REPO}, TAG_NAME: ${TAG_NAME}, in NAME_SPACE: ${namespace}"
 
   # shellcheck disable=SC2046
   helm upgrade -i "${release_name}" -n "${namespace}" \
     "${HELM_CHART_URL}" --version "${CHART_VERSION}" \
-    -f "$DIR/resources/postgres-db/values-showcase-postgres.yaml" \
-    --set global.clusterRouterBase="${K8S_CLUSTER_ROUTER_BASE}" \
-    $(helm::get_image_params)
+    -f "${DIR}/value_files/${HELM_CHART_VALUE_FILE_NAME}" \
+    --set openshift.clusterRouterBase="${K8S_CLUSTER_ROUTER_BASE}" \
+    $(helm::get_image_params --internal-postgresql-image) \
+    "${extra_params[@]}" \
+    --wait --timeout=${wait_upgrade}
+
+  oc get pods -n "${namespace}"
 }
 
 initiate_sanity_plugin_checks_deployment() {
@@ -806,8 +680,8 @@ initiate_sanity_plugin_checks_deployment() {
   helm upgrade -i "${release_name}" -n "${name_space_sanity_plugins_check}" \
     "${HELM_CHART_URL}" --version "${CHART_VERSION}" \
     -f "/tmp/${HELM_CHART_SANITY_PLUGINS_MERGED_VALUE_FILE_NAME}" \
-    --set global.clusterRouterBase="${K8S_CLUSTER_ROUTER_BASE}" \
-    $(helm::get_image_params)
+    --set openshift.clusterRouterBase="${K8S_CLUSTER_ROUTER_BASE}" \
+    $(helm::get_image_params --internal-postgresql-image)
 }
 
 # ==============================================================================

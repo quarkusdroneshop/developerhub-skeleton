@@ -1,5 +1,10 @@
 #!/bin/bash
 
+if [[ -n "${CLEANUP_SOURCED:-}" ]]; then
+  return 0
+fi
+readonly CLEANUP_SOURCED=1
+
 # shellcheck source=.ci/pipelines/reporting.sh
 source "$DIR"/reporting.sh
 # shellcheck source=.ci/pipelines/cluster/gke/gcloud.sh
@@ -8,6 +13,8 @@ source "$DIR"/cluster/gke/gcloud.sh
 source "$DIR"/cluster/eks/aws.sh
 # shellcheck source=.ci/pipelines/lib/log.sh
 source "$DIR"/lib/log.sh
+# shellcheck source=.ci/pipelines/lib/keycloak.sh
+source "$DIR"/lib/keycloak.sh
 
 cleanup() {
   if [[ $? -ne 0 ]]; then
@@ -34,8 +41,17 @@ cleanup() {
           log::info "Calling aws::cleanup_dns_record"
           aws::cleanup_dns_record "${EKS_INSTANCE_DOMAIN_NAME}"
         fi
+        # The EKS cluster is pre-created; deleting the namespace releases the Keycloak
+        # load balancer and its security group.
+        keycloak::delete
         ;;
     esac
+  fi
+  if [[ -n "${DISCONNECTED_TMPDIR:-}" && -d "${DISCONNECTED_TMPDIR}" ]]; then
+    rm -rf "${DISCONNECTED_TMPDIR}"
+  fi
+  if [[ -n "${POSTGRES_UPGRADE_DUMP_FILE:-}" ]]; then
+    rm -f "${POSTGRES_UPGRADE_DUMP_FILE}" "${POSTGRES_UPGRADE_DUMP_FILE}.restore.log"
   fi
   rm -rf ~/tmpbin
 }

@@ -1,5 +1,10 @@
 #!/bin/bash
 
+if [[ -n "${GKE_HELM_JOBS_SOURCED:-}" ]]; then
+  return 0
+fi
+readonly GKE_HELM_JOBS_SOURCED=1
+
 # shellcheck source=.ci/pipelines/lib/log.sh
 source "$DIR"/lib/log.sh
 # shellcheck source=.ci/pipelines/utils.sh
@@ -24,6 +29,8 @@ handle_gke_helm() {
 
   K8S_CLUSTER_ROUTER_BASE=$GKE_INSTANCE_DOMAIN_NAME
   export K8S_CLUSTER_ROUTER_BASE
+
+  keycloak::deploy || return 1
 
   K8S_CLUSTER_API_SERVER_URL=$(common::base64_encode "$K8S_CLUSTER_URL")
   export K8S_CLUSTER_API_SERVER_URL
