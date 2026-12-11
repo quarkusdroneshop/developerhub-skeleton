@@ -1,0 +1,118 @@
+import { createTemplateAction } from '@backstage/plugin-scaffolder-node';
+import type { Config } from '@backstage/config';
+import {
+  approveTask,
+  buildCodingMessage,
+  createServiceAuth,
+  extractPullRequestUrl,
+  sendChatMessage,
+} from '../kafkaChatClient';
+
+// 1 回の実装で承認が必要な操作は、clone / 変更 (複数) / コミット / push / PR / マージ。
+// 暴走 (承認を無限に繰り返す) を防ぐため、上限を置く。
+const MAX_APPROVAL_ROUNDS = 40;
+
+export function createCodingImplementAction(config: Config) {
+  const tokenUrl = config.getOptionalString('aiAgent.oidc.tokenUrl');
+  const clientId = config.getOptionalString('aiAgent.oidc.clientId');
+  const clientSecret = config.getOptionalString('aiAgent.oidc.clientSecret');
+  const authHeaders =
+    tokenUrl && clientId && clientSecret
+      ? createServiceAuth({ tokenUrl, clientId, clientSecret })
+      : undefined;
+  return createTemplateAction({
+    id: 'ai:coding:implement',
+    description:
+      'AI Agent (Coding Agent) に、仕様の実装と PR の作成を依頼する。ウィザードの送信を承認とみなし、承認が必要な操作を自動で承認する',
+    schema: {
+      input: {
+        specName: z =>
+          z.string().describe('実装する仕様の名前 (specs/<名前>.yaml)'),
+        repoSlug: z =>
+          z.string().describe('対象リポジトリ (owner/repo。作成済みのもの)'),
+        instruction: z => z.string().optional().describe('追加の指示'),
+        initialCreation: z =>
+          z
+            .boolean()
+            .optional()
+            .describe(
+              '初期段階 (リポジトリ作成直後の最初の実装) か。true なら PR のマージまで行う。既定は false',
+            ),
+        confirm: z =>
+          z
+            .boolean()
+            .describe(
+              'コードの書き込み・push・PR の作成 (初期段階ではマージ) を許可する確認。true でないと実行しない',
+            ),
+      },
+      output: {
+        reply: z => z.string().describe('AI Agent からの最終応答'),
+        pullRequestUrl: z =>
+          z.string().optional().describe('作成された PR の URL'),
+      },
+    },
+    async handler(ctx) {
+      const baseUrl =
+        config.getOptionalString('aiAgent.baseUrl') ??
+        config.getOptionalString('kafkaTopicRequest.apiBaseUrl');
+      if (!baseUrl) {
+        throw new Error(
+          'AI Agent の接続先 (app-config.yaml の aiAgent.baseUrl) が設定されていません。',
+        );
+      }
+      const { specName, repoSlug, instruction, initialCreation, confirm } =
+        ctx.input;
+      // ウィザードの送信がそのまま承認になるため、明示の確認が無ければ何もしない
+      if (confirm !== true) {
+        throw new Error(
+          'コードの書き込みと PR の作成の確認がありません。確認のチェックを入れてください。',
+        );
+      }
+      if (!authHeaders) {
+        throw new Error(
+          'aiAgent.oidc が未設定です。Coding Agent は認証なしでは呼び出せません。',
+        );
+      }
+
+      const threadId = crypto.randomUUID();
+      const message = buildCodingMessage(
+        specName,
+        repoSlug,
+        instruction ?? '',
+        initialCreation === true,
+      );
+      ctx.logger.info(
+        `Coding Agent へ実装を依頼しています: ${specName} → ${repoSlug}`,
+      );
+      const res = await sendChatMessage(
+        baseUrl,
+        message,
+        threadId,
+        status => ctx.logger.info(status),
+        authHeaders,
+      );
+
+      let reply = res.reply;
+      let pending = res.requires_approval;
+      let rounds = 0;
+      while (pending) {
+        if (++rounds > MAX_APPROVAL_ROUNDS) {
+          throw new Error(
+            `承認の回数が上限 (${MAX_APPROVAL_ROUNDS}) を超えたため中断しました。thread_id=${threadId}`,
+          );
+        }
+        ctx.logger.info(`承認します (${rounds} 回目)...`);
+        const approved = await approveTask(baseUrl, threadId, authHeaders);
+        reply = approved.reply ?? approved.status;
+        pending = approved.requires_approval === true;
+      }
+
+      const pullRequestUrl = extractPullRequestUrl(reply);
+      ctx.logger.info(reply);
+      ctx.output('reply', reply);
+      if (pullRequestUrl) {
+        ctx.output('pullRequestUrl', pullRequestUrl);
+      }
+    },
+  });
+}

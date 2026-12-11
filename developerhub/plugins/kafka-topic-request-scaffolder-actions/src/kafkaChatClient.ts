@@ -146,11 +146,19 @@ export async function sendChatMessage(
   }
 }
 
+export interface ApproveResponse {
+  thread_id: string;
+  status: string;
+  reply?: string;
+  /** 承認のあとに、さらに承認が必要な操作が続くか (clone → 変更 → push → PR → マージ など) */
+  requires_approval?: boolean;
+}
+
 export async function approveTask(
   baseUrl: string,
   threadId: string,
   authHeaders?: AuthHeaders,
-): Promise<{ thread_id: string; status: string; reply?: string }> {
+): Promise<ApproveResponse> {
   for (let attempt = 0; ; attempt++) {
     try {
       const res = await fetch(`${baseUrl}/api/v1/approve`, {
@@ -196,4 +204,56 @@ export function buildRequestMessage(
       'から説明文を組み立てた上で新規作成してください。',
   );
   return lines.join('\n');
+}
+
+const SPEC_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const REPO_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
+const MAX_INSTRUCTION_CHARS = 2000;
+
+/**
+ * Coding Agent への実装依頼の文章を組み立てる。
+ * 入力は、プロンプトに流し込む前に形式を検査する (仕様名とリポジトリ名は、決まった形式だけ)。
+ * 追加の指示は自由文なので、「追加の指示」として区切って渡し、長さを制限する。
+ */
+export function buildCodingMessage(
+  specName: string,
+  repoSlug: string,
+  instruction: string,
+  initialCreation: boolean,
+): string {
+  if (!SPEC_NAME_RE.test(specName)) {
+    throw new Error(
+      `仕様名の形式が不正です (小文字英数字とハイフンのみ、64文字以内): ${specName}`,
+    );
+  }
+  if (!REPO_SLUG_RE.test(repoSlug)) {
+    throw new Error(`リポジトリの形式が不正です (owner/repo): ${repoSlug}`);
+  }
+  if (instruction.length > MAX_INSTRUCTION_CHARS) {
+    throw new Error(
+      `追加の指示は ${MAX_INSTRUCTION_CHARS} 文字以内にしてください`,
+    );
+  }
+  const [owner, repo] = repoSlug.split('/');
+  const lines = [
+    'Developer Hub のウィザードからの実装依頼です。',
+    `対象リポジトリ: ${owner}/${repo} (ウィザードが作成済み。まず git_clone_repo で取得してください)`,
+    `仕様: /workspace/${repo}/specs/${specName}.yaml を load_feature_spec で読み、その仕様を実装して`,
+    `追加の指示: ${instruction.trim() || '(なし)'}`,
+    '仕様を満たすよう実装し、テストを書き、ビルドとテストを通した上で、作業ブランチを push して PR を作成してください。',
+  ];
+  lines.push(
+    initialCreation
+      ? 'これは初期段階 (リポジトリ作成直後の最初の実装) です。PR を作成したら、github_merge_initial_pull_request でマージしてください。'
+      : 'マージはしないでください。PR の URL を返してください。',
+  );
+  return lines.join('\n');
+}
+
+/** 応答の文章から、GitHub の PR の URL を取り出す (無ければ undefined)。 */
+export function extractPullRequestUrl(text: string): string | undefined {
+  const m = /https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+\/pull\/\d+/.exec(
+    text,
+  );
+  return m?.[0];
 }
