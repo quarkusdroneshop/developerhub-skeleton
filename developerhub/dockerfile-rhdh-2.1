@@ -47,6 +47,7 @@ RUN mkdir -p /opt/backstage/node_modules/@internal \
 # 社内 Dynamic Plugins をイメージに組み込む(2.1 の CLI で export したもの)
 COPY plugins/test-report/dist-dynamic /opt/app-root/src/dynamic-plugins/dist/internal-plugin-test-report
 COPY plugins/data-catalog/dist-dynamic /opt/app-root/src/dynamic-plugins/dist/internal-plugin-data-catalog
+COPY plugins/menu-links/dist-dynamic /opt/app-root/src/dynamic-plugins/dist/internal-plugin-menu-links
 COPY plugins/kafka-topic-request-scaffolder-actions/dist-dynamic /opt/app-root/src/dynamic-plugins/dist/internal-plugin-kafka-topic-request-scaffolder-actions
 
 RUN ls /opt/backstage/node_modules/@backstage/backend-defaults/package.json \

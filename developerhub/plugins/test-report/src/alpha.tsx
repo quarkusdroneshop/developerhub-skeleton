@@ -7,7 +7,6 @@ const testReportEntityContent = EntityContentBlueprint.make({
   params: {
     path: 'test-report',
     title: 'Test Report',
-    group: 'development',
     filter: entity => entity.kind.toLowerCase() === 'component',
     loader: () =>
       import('./components/TestReportPage').then(m => <m.TestReportContent />),
