@@ -1,8 +1,8 @@
-# quarkusdroneshop-reward マイクロサービス
+# quarkusdroneshop マイクロサービス
 
 ## 概要
 
-quarkusdroneshop-reward はドローンショップの **新規マイクロサービスのスケルトン** です。
+このサービスはドローンショップの **新規マイクロサービスのスケルトン** です。
 
 **フレームワーク**: Quarkus
 
@@ -15,7 +15,7 @@ Kafka: [incoming-topic]
         │
         ▼
 ┌──────────────────┐
-│  reward service  │
+│     service      │
 └──────────────────┘
         │
         ▼

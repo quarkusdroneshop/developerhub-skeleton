@@ -68,14 +68,4 @@ public class OrderUp {
         return result;
     }
 
-    private RewardEvent rewardEvent;
-
-    public RewardEvent getRewardEvent() {
-        return rewardEvent;
-    }
-
-    public void setRewardEvent(RewardEvent rewardEvent) {
-        this.rewardEvent = rewardEvent;
-    }
-
 }

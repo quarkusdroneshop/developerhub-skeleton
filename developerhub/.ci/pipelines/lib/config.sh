@@ -4,7 +4,6 @@
 # Handles ConfigMap creation, dynamic plugins, and app configuration
 # Dependencies: oc, yq, lib/log.sh, lib/common.sh
 
-# Prevent re-sourcing
 if [[ -n "${CONFIG_LIB_SOURCED:-}" ]]; then
   return 0
 fi
@@ -94,7 +93,7 @@ metadata:
 data:
   dynamic-plugins.yaml: |
 EOF
-  yq '.global.dynamic' "${base_file}" | sed -e 's/^/    /' -e 's/{{ "{{" }}inherit{{ "}}" }}/{{inherit}}/g' >> "${output_file}"
+  yq '.dynamicPlugins' "${base_file}" | sed -e 's/^/    /' -e 's/{{ "{{" }}inherit{{ "}}" }}/{{inherit}}/g' >> "${output_file}"
   return $?
 }
 

@@ -1,9 +1,16 @@
 #!/bin/bash
 
+if [[ -n "${AKS_HELM_JOBS_SOURCED:-}" ]]; then
+  return 0
+fi
+readonly AKS_HELM_JOBS_SOURCED=1
+
 # shellcheck source=.ci/pipelines/lib/log.sh
 source "$DIR"/lib/log.sh
 # shellcheck source=.ci/pipelines/utils.sh
 source "$DIR"/utils.sh
+# shellcheck source=.ci/pipelines/cluster/aks/aks-spot-scheduling.sh
+source "$DIR"/cluster/aks/aks-spot-scheduling.sh
 # shellcheck source=.ci/pipelines/cluster/aks/aks-helm-deployment.sh
 source "$DIR"/cluster/aks/aks-helm-deployment.sh
 # shellcheck source=.ci/pipelines/lib/testing.sh
@@ -19,8 +26,13 @@ handle_aks_helm() {
 
   common::kubectl_login
 
+  # Before OLM and Tekton, so their pods get the spot toleration on creation.
+  aks_spot::enable_scheduling || return 1
+
   K8S_CLUSTER_ROUTER_BASE=$(kubectl get svc nginx --namespace app-routing-system -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
   export K8S_CLUSTER_ROUTER_BASE
+
+  keycloak::deploy || return 1
 
   cluster_setup_k8s_helm
 

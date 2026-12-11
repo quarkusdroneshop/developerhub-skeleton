@@ -3,11 +3,12 @@
 # Helm chart operations and value file manipulation utilities
 # Dependencies: helm, yq, curl, jq, lib/log.sh, lib/common.sh
 
-# Prevent re-sourcing
 if [[ -n "${HELM_LIB_SOURCED:-}" ]]; then
   return 0
 fi
 readonly HELM_LIB_SOURCED=1
+
+readonly HELM_CHART_TAGS_API="https://quay.io/api/v1/repository/rhdh/chart/tag/"
 
 # shellcheck source=.ci/pipelines/lib/log.sh
 source "${DIR}/lib/log.sh"
@@ -44,18 +45,18 @@ helm::merge_values() {
     step_1_file=$(mktemp "${TMPDIR:-/tmp}/helm-merge-step1-XXXXXX.yaml")
     step_2_file=$(mktemp "${TMPDIR:-/tmp}/helm-merge-step2-XXXXXX.yaml")
 
-    # Step 1: Merge files, excluding the .global.dynamic.plugins key
+    # Step 1: Merge files, excluding the .dynamicPlugins.plugins key
     # Values from `diff_file` override those in `base_file`
     yq eval-all '
       select(fileIndex == 0) * select(fileIndex == 1) |
-      del(.global.dynamic.plugins)
+      del(.dynamicPlugins.plugins)
     ' "${base_file}" "${diff_file}" > "${step_1_file}"
 
-    # Step 2: Merge files, combining the .global.dynamic.plugins key
+    # Step 2: Merge files, combining the .dynamicPlugins.plugins key
     # Values from `diff_file` take precedence; plugins are merged and deduplicated by the .package field
     yq eval-all '
       select(fileIndex == 0) *+ select(fileIndex == 1) |
-      .global.dynamic.plugins |= (reverse | unique_by(.package) | reverse)
+      .dynamicPlugins.plugins |= (reverse | unique_by(.package) | reverse)
     ' "${base_file}" "${diff_file}" > "${step_2_file}"
 
     # Step 3: Combine results from the previous steps and remove null values
@@ -76,91 +77,98 @@ helm::merge_values() {
   fi
 }
 
-# Get the previous release value file from GitHub
+# Get the previous release's chart values for the upgrade baseline.
 # Args:
-#   $1 - value_file_type: Type of value file (default: "showcase", can be "showcase-rbac")
-# Returns:
-#   Prints the path to the downloaded value file
+#   $1 - value_file_type: Type of value file (default: "showcase")
+#   $2 - previous_release_version: Required release stream (e.g. "1.10")
 helm::get_previous_release_values() {
-  local value_file_type=${1:-"showcase"}
-
-  local current_release_version
-  current_release_version=$(helm::get_chart_major_version)
-  if [[ -z "$current_release_version" ]]; then
+  local value_file_type=${1:-showcase}
+  local previous_release_version=${2:-}
+  if [[ -z "${previous_release_version}" ]]; then
+    log::error "Previous release version parameter is required" >&2
     return 1
   fi
 
-  # Get the previous release version
-  local previous_release_version
-  previous_release_version=$(common::get_previous_release_version "$current_release_version")
-
-  if [[ -z "$previous_release_version" ]]; then
-    log::error "Failed to determine previous release version."
-    return 1
-  fi
-
-  log::info "Using previous release version: ${previous_release_version}" >&2
-
-  # Construct the GitHub URL for the value file
   local github_url="https://raw.githubusercontent.com/redhat-developer/rhdh/release-${previous_release_version}/.ci/pipelines/value_files/values_${value_file_type}.yaml"
+  local temp_value_file
+  temp_value_file=$(mktemp "${TMPDIR:-${DIR}}/values_${value_file_type}_${previous_release_version}.XXXXXX.yaml") || return 1
 
-  # Create a temporary file path for the downloaded value file
-  local temp_value_file="/tmp/values_${value_file_type}_${previous_release_version}.yaml"
-
-  log::info "Fetching value file from: ${github_url}" >&2
-
-  # Download the value file from GitHub
-  if curl -fsSL "${github_url}" -o "${temp_value_file}"; then
-    log::success "Successfully downloaded value file to: ${temp_value_file}" >&2
-    echo "${temp_value_file}"
-  else
-    log::error "Failed to download value file from GitHub."
+  log::info "Fetching previous release values from: ${github_url}" >&2
+  if ! curl -fsSL "${github_url}" -o "${temp_value_file}"; then
+    rm -f "${temp_value_file}"
+    log::error "Failed to download previous release values" >&2
     return 1
   fi
+  printf '%s\n' "${temp_value_file}"
 }
 
 # ==============================================================================
 # Chart Operations
 # ==============================================================================
 
-# Get the chart major.minor version based on RELEASE_BRANCH_NAME or an optional override.
-# Uses RELEASE_BRANCH_NAME: 'main' -> highest major.minor from Quay; 'release-x.y' -> extract x.y.
+# Fetch a page of chart tags from Quay. Captures the body first: piping curl
+# into jq loses curl's status, so a 5xx would read as "no tags published".
 # Args:
-#   $1 - (optional) version_override: Specific version to use (e.g., "1.8" for upgrade base)
-# Returns:
-#   Prints the major.minor version (e.g., "1.9")
-helm::get_chart_major_version() {
-  local version_override=${1:-}
+#   $1 - query: extra query string, e.g. "filter_tag_name=like:1.10-"
+helm::_fetch_chart_tags() {
+  local query=$1
+  local body
+  if ! body=$(curl -sSfX GET "${HELM_CHART_TAGS_API}?onlyActiveTags=true&${query}"); then
+    log::error "Failed to query chart tags from Quay (${query})"
+    return 1
+  fi
+  printf '%s' "$body"
+}
 
-  if [[ -n "$version_override" ]]; then
-    echo "$version_override"
+# Print the newest CI chart tag for a major.minor stream, or nothing if none exist.
+# Args:
+#   $1 - chart_stream: e.g. "1.10"
+helm::_latest_chart_tag() {
+  local chart_stream=$1
+  if [[ ! "$chart_stream" =~ ^[0-9]+\.[0-9]+$ ]]; then
+    log::error "Chart stream must be in format X.Y (got: '${chart_stream}')"
+    return 1
+  fi
+
+  helm::_fetch_chart_tags "filter_tag_name=like:${chart_stream}-" \
+    | jq -r '[.tags[] | select(.name | test("^[0-9]+\\.[0-9]+-[0-9]+-CI$"))] | max_by(.start_ts) | .name // empty'
+}
+
+# Print the highest stream with any chart published. Reads the first page only,
+# which Quay returns newest-first.
+helm::_highest_published_chart_stream() {
+  helm::_fetch_chart_tags "limit=100" \
+    | jq -r '.tags[].name' \
+    | grep -oE '^[0-9]+\.[0-9]+' \
+    | sort -uV | tail -1
+}
+
+# Resolve the chart version: an explicit CHART_VERSION wins, then a pinned
+# TAG_NAME (image and chart ship together), then the newest chart on this
+# checkout's stream.
+# Uses globals: CHART_VERSION, TAG_NAME
+helm::resolve_chart_version() {
+  if [[ -n "${CHART_VERSION:-}" ]]; then
+    log::info "Using preset CHART_VERSION (pinned or from env): ${CHART_VERSION}" >&2
+    echo "${CHART_VERSION}"
     return 0
   fi
 
-  if [[ -z "${RELEASE_BRANCH_NAME:-}" ]]; then
-    log::error "RELEASE_BRANCH_NAME is not set"
-    return 1
+  # RC images are tagged x.y-N with chart x.y-N-CI; GA images x.y.z with chart
+  # x.y.z. Both shapes appear in the verification flows, so both have to map.
+  if [[ "${TAG_NAME:-}" =~ ^[0-9]+\.[0-9]+-[0-9]+$ ]]; then
+    log::info "Derived CHART_VERSION from pinned TAG_NAME: ${TAG_NAME}-CI" >&2
+    echo "${TAG_NAME}-CI"
+    return 0
   fi
 
-  if [[ "$RELEASE_BRANCH_NAME" == "main" ]]; then
-    local chart_major_version
-    chart_major_version=$(curl -sSX GET "https://quay.io/api/v1/repository/rhdh/chart/tag/?onlyActiveTags=true&limit=100" \
-      -H "Content-Type: application/json" \
-      | jq -r '.tags[].name' \
-      | grep -oE '^[0-9]+\.[0-9]+' \
-      | sort -t. -k1,1n -k2,2n \
-      | uniq | tail -1)
-    if [[ -z "$chart_major_version" ]]; then
-      log::error "Failed to determine highest chart version from tags"
-      return 1
-    fi
-    echo "$chart_major_version"
-  elif echo "$RELEASE_BRANCH_NAME" | grep -qE '^release-[0-9]+\.[0-9]+$'; then
-    echo "$RELEASE_BRANCH_NAME" | grep -oE '[0-9]+\.[0-9]+'
-  else
-    log::error "Invalid RELEASE_BRANCH_NAME: $RELEASE_BRANCH_NAME (expected 'main' or 'release-x.y')"
-    return 1
+  if [[ "${TAG_NAME:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    log::info "Derived CHART_VERSION from pinned GA TAG_NAME: ${TAG_NAME}" >&2
+    echo "${TAG_NAME}"
+    return 0
   fi
+
+  helm::get_chart_version
 }
 
 # Get the latest chart version based on RELEASE_BRANCH_NAME or an optional version override.
@@ -169,19 +177,34 @@ helm::get_chart_major_version() {
 # Returns:
 #   Prints the chart version (e.g., "1.4-123-CI")
 helm::get_chart_version() {
-  local chart_major_version
-  chart_major_version=$(helm::get_chart_major_version "${1:-}")
-  if [[ -z "$chart_major_version" ]]; then
+  local chart_stream
+  chart_stream=$(common::get_release_stream "${1:-}")
+  if [[ -z "$chart_stream" ]]; then
     return 1
   fi
 
+  # The helpers end in a pipe, so their status is jq's and a failed curl still
+  # returns 0. Empty output is the only reliable signal.
   local version
-  version=$(curl -sSfX GET "https://quay.io/api/v1/repository/rhdh/chart/tag/?onlyActiveTags=true&filter_tag_name=like:${chart_major_version}-" \
-    -H "Content-Type: application/json" \
-    | jq -r '.tags[0].name' | grep -oE '[0-9]+\.[0-9]+-[0-9]+-CI') || {
-    log::error "Failed to resolve chart version for ${chart_major_version}"
+  version=$(helm::_latest_chart_tag "${chart_stream}")
+
+  # Right after a version bump, package.json can name a stream with no chart
+  # built yet. Fall back so the run survives that one-build gap - but only on
+  # main, where the gap exists. A release branch or an explicit override named
+  # the stream it wants, and quietly serving another would hide the mistake.
+  if [[ -z "$version" && -z "${1:-}" && "${RELEASE_BRANCH_NAME:-}" == "main" ]]; then
+    local fallback_stream
+    fallback_stream=$(helm::_highest_published_chart_stream)
+    if [[ -n "$fallback_stream" && "$fallback_stream" != "$chart_stream" ]]; then
+      log::warn "No chart published for ${chart_stream} yet; falling back to ${fallback_stream}"
+      version=$(helm::_latest_chart_tag "${fallback_stream}")
+    fi
+  fi
+
+  if [[ -z "$version" ]]; then
+    log::error "Failed to resolve chart version for ${chart_stream}"
     return 1
-  }
+  fi
   echo "$version"
 }
 
@@ -211,27 +234,81 @@ helm::uninstall() {
 # Install Operations
 # ==============================================================================
 
-# Get common Helm set parameters for image configuration
+# Get common Helm image parameters.
+#
 # Uses global variables: IMAGE_REGISTRY, IMAGE_REPO, TAG_NAME,
-#   CATALOG_INDEX_REGISTRY, CATALOG_INDEX_REPO, CATALOG_INDEX_TAG (from env_variables.sh)
+#   CATALOG_INDEX_REGISTRY, CATALOG_INDEX_REPO, CATALOG_INDEX_TAG,
+#   POSTGRESQL_IMAGE_REGISTRY, POSTGRESQL_IMAGE_REPO, POSTGRESQL_IMAGE_TAG
+#   (from env_variables.sh)
+#
+# Options (all optional; defaults reproduce the connected-install behavior):
+#   --backstage-registry <r>  Override image.registry
+#                             (default: IMAGE_REGISTRY). Disconnected installs
+#                             pass the in-cluster mirror host.
+#   --catalog-registry <r>    Override catalogIndex.image.registry
+#                             (default: CATALOG_INDEX_REGISTRY). Disconnected
+#                             installs pass MIRROR_REGISTRY_URL.
+#   --internal-postgresql-image
+#                             Set the integrated PostgreSQL image from the
+#                             shared POSTGRESQL_IMAGE_* environment variables.
+#   --omit-backstage-image    Skip the image.* flags entirely
+#                             (LOCAL_DISCONNECTED lets the chart + IDMS resolve
+#                             the hub image instead of pinning it).
 # Returns:
-#   Prints the Helm --set parameters string
+#   Prints the Helm image parameter string
+# shellcheck disable=SC2120 # all args optional; callers in other files pass them
 helm::get_image_params() {
+  local backstage_registry="${IMAGE_REGISTRY}"
+  local catalog_registry="${CATALOG_INDEX_REGISTRY:-}"
+  local internal_postgresql_image="false"
+  local omit_backstage_image="false"
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --backstage-registry)
+        backstage_registry="$2"
+        shift 2
+        ;;
+      --catalog-registry)
+        catalog_registry="$2"
+        shift 2
+        ;;
+      --internal-postgresql-image)
+        internal_postgresql_image="true"
+        shift
+        ;;
+      --omit-backstage-image)
+        omit_backstage_image="true"
+        shift
+        ;;
+      *)
+        log::error "helm::get_image_params: unknown option '$1'"
+        return 1
+        ;;
+    esac
+  done
+
   local params=""
 
-  # Add image registry
-  params+="--set upstream.backstage.image.registry=${IMAGE_REGISTRY} "
+  if [[ "${omit_backstage_image}" != "true" ]]; then
+    params+="--set image.registry=${backstage_registry} "
+    params+="--set image.repository=${IMAGE_REPO} "
+    params+="--set image.tag=${TAG_NAME} "
+    params+="--set image.digest= "
+  fi
 
-  # Add image repository
-  params+="--set upstream.backstage.image.repository=${IMAGE_REPO} "
-
-  # Add image tag
-  params+="--set upstream.backstage.image.tag=${TAG_NAME} "
+  if [[ "${internal_postgresql_image}" == "true" ]]; then
+    params+="--set postgresql.image.registry=${POSTGRESQL_IMAGE_REGISTRY} "
+    params+="--set postgresql.image.repository=${POSTGRESQL_IMAGE_REPO} "
+    params+="--set postgresql.image.tag=${POSTGRESQL_IMAGE_TAG} "
+    params+="--set postgresql.image.digest= "
+  fi
 
   if [[ -n "${CATALOG_INDEX_IMAGE:-}" ]]; then
-    params+="--set global.catalogIndex.image.registry=${CATALOG_INDEX_REGISTRY} "
-    params+="--set global.catalogIndex.image.repository=${CATALOG_INDEX_REPO} "
-    params+="--set global.catalogIndex.image.tag=${CATALOG_INDEX_TAG} "
+    params+="--set catalogIndex.image.registry=${catalog_registry} "
+    params+="--set catalogIndex.image.repository=${CATALOG_INDEX_REPO} "
+    params+="--set catalogIndex.image.tag=${CATALOG_INDEX_TAG} "
+    params+="--set catalogIndex.image.digest= "
   fi
 
   echo "${params}"
@@ -264,6 +341,6 @@ helm::install() {
   helm upgrade -i "${release_name}" -n "${namespace}" \
     "${HELM_CHART_URL}" --version "${CHART_VERSION}" \
     -f "${DIR}/value_files/${value_file}" \
-    --set global.clusterRouterBase="${K8S_CLUSTER_ROUTER_BASE}" \
-    $(helm::get_image_params)
+    --set openshift.clusterRouterBase="${K8S_CLUSTER_ROUTER_BASE}" \
+    $(helm::get_image_params --internal-postgresql-image)
 }

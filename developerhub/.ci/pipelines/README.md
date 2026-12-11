@@ -17,11 +17,39 @@ Container Platform (OCP).
 
 ## Access Requirements
 
+### OpenShift CI ephemeral clusters
+
 To access ephemeral clusters, you must:
 
 1. Be a **Cluster Pool Admin**.
 2. Join the **Rover Group**:
    [rhdh-pool-admins](https://rover.redhat.com/groups/group/rhdh-pool-admins).
+
+### Microsoft Azure
+
+The team's Azure subscription hosts, among others:
+
+- the AKS clusters provisioned by Mapt
+- the Test Day cluster
+- the external Azure Database for PostgreSQL used by the external database tests
+- clusters for manual verification on ARO, for example the
+  [disconnected ARO setup](../manual/aro-disconnected/README.md)
+
+To get access, ask `psrna` to give you the rights, as he is the Subscription Operator. See the
+[Microsoft Azure Subscription Operator Guide](https://source.redhat.com/departments/products_and_global_engineering/red_hat_public_cloud_services/public_cloud_services_wiki/microosoft_azure_subscription_operator_guide)
+for how subscription access works.
+
+### Google Cloud (`rhdh-qe` project)
+
+The long-running GKE cluster and the OSD-GCP clusters run in the `rhdh-qe` Google Cloud project.
+Access to the project is managed only through the
+[rhdh-qe-gcp](https://rover.redhat.com/groups/group/rhdh-qe-gcp) Rover group, which is synced to a
+Google Group that has the Owner role on the project. Do not grant project access to individual
+users.
+
+To get access, ask one of the group owners listed in Rover to add you. Once the membership syncs,
+sign in with your Red Hat Google account at
+<https://console.cloud.google.com/welcome?project=rhdh-qe>.
 
 ---
 
@@ -62,11 +90,54 @@ Additionally, include the workflow: `generic-claim` for setup and cleanup.
     workflow: generic-claim
 ```
 
+## Secret Sourcing
+
+OpenShift CI supplies the `rhdh` credentials bundle as individual files under `/tmp/secrets`, as
+declared in the step's `credentials` stanza. `env_variables.sh` retains its explicit file reads,
+aliases, and encoded values. Credential-file contents are read as data, never executed as shell
+code.
+
+Local container runs retrieve the `e2e-secrets.profile.json` Bitwarden profile on the host and
+stream it through FD 3. `container-init.sh` validates and decodes it into a private tmpfs mounted at
+the same `/tmp/secrets` path, then invokes the existing CI entrypoint. Both supported Azure
+certificate spellings are normalized to `azure-db-certificates.pem`; conflicting aliases fail before
+files are written. The generated service-account token remains caller-provided.
+
+Host tests use `e2e-tests/local-test-secrets.ts` to prepare the Playwright child environment without
+sourcing the CI setup. Certificate files live in a private temporary directory and are removed after
+the test process exits. The cluster-login helper reads its two explicit credentials from a separate
+Bitwarden profile.
+
+Both paths download the current public AWS RDS CA bundle. A failed download removes the partial
+file, allowing the RDS suite's existing skip behavior; it never uses a stored RDS bundle instead.
+Keep tracing off for secret-bearing commands, and never dump the test environment. Runtime secret
+files must stay outside flat `SHARED_DIR` cross-step state and public `ARTIFACT_DIR` artifacts.
+
+Store each CI credential as its own raw GSM field so Prow knows the values to censor in public logs
+and artifacts. A secret-stored shell script or compound configuration is not a replacement for those
+raw fields. See
+[OpenShift CI secret protection guidance](https://docs.ci.openshift.org/how-tos/adding-a-new-secret-to-ci-gsm/#protecting-secrets-from-leaking)
+and
+[cross-step data requirements](https://docs.ci.openshift.org/architecture/step-registry/#sharing-data-between-steps).
+
+Secret names, entry points, and handling rules are collected in
+[Managing E2E Secrets](../../docs/e2e-tests/managing-e2e-secrets.md).
+
 ## Debugging
 
-If you are a member of the `rhdh-pool-admins` group, you can use the
-[.ci/pipelines/ocp-cluster-claim-login.sh](ocp-cluster-claim-login.sh) script to log in and retrieve
-ephemeral environment credentials.
+Any RHDH team member can use the
+[.ci/pipelines/ocp-cluster-claim-login.sh](ocp-cluster-claim-login.sh) script to log in to an
+ephemeral cluster claimed by a CI job for investigation.
+
+### Prerequisites
+
+- `bw`, `oc`, `curl`, and `node` CLIs installed, E2E dependencies installed, and an unlocked
+  Bitwarden session — see
+  [Managing E2E Secrets](../../docs/e2e-tests/managing-e2e-secrets.md#running-with-secrets)
+- Access to the `ephemeral_cluster/` items in the Bitwarden `rhdh-qe` collection (request access in
+  [#rhdh-e2e-tests](https://redhat-internal.slack.com/archives/rhdh-e2e-tests) if needed)
+- For **PR-triggered jobs**: add `[debug]` to your PR title to enable the HTPasswd identity
+  provider, then re-trigger the job with `/test e2e-ocp-helm`
 
 ### Steps:
 
@@ -77,9 +148,14 @@ ephemeral environment credentials.
 2. Provide the Prow log URL when prompted, for example:
    `https://prow.ci.openshift.org/view/gs/test-platform-results/logs/periodic-ci-redhat-developer-rhdh-main-e2e-ocp-helm-nightly/<BUILD_ID>`
 3. The script will:
-   - Log in to the hosted-mgmt cluster, which manages ephemeral cluster creation.
-   - Retrieve admin credentials and log in to the ephemeral cluster.
-   - Prompt to open the OCP web console directly in the browser.
+   - Validate the Prow URL and fetch its cluster claim before loading credentials.
+   - Load cluster credentials through the `ephemeral-cluster-secrets.profile.json` Bitwarden
+     profile.
+   - Log in directly to the ephemeral cluster API.
+   - Prompt to open the OCP web console in the browser (password copied to clipboard). With
+     non-interactive stdin, the prompt is skipped. Use `--open-console` to request the console
+     explicitly or `--no-console` to suppress the prompt. Clipboard and browser failures are
+     warnings and do not invalidate a successful login.
 4. Note:
    - The ephemeral cluster is deleted as soon as the CI job terminates.
    - To retain the cluster for a longer duration, add a sleep command in the
@@ -96,19 +172,21 @@ ephemeral environment credentials.
 
 ## Keycloak Authentication for Tests
 
-- All tests on the main branch use Keycloak as the default authentication provider.
-- Keycloak is deployed on the pr-os cluster.
-
-### Keycloak Instance Details:
-
-- URL:
-  [Keycloak Admin Console](https://keycloak-rhsso.rhdh-pr-os-a9805650830b22c3aee243e51d79565d-0000.us-east.containers.appdomain.cloud/auth/admin/master/console/#/realms/rhdh-login-test)
-- Credentials: These can be found in the RHDH-QE Vault under the following keys:
-  - `KEYCLOAK_AUTH_BASE_URL`
-  - `KEYCLOAK_AUTH_CLIENTID`
-  - `KEYCLOAK_AUTH_CLIENT_SECRET`
-  - `KEYCLOAK_AUTH_LOGIN_REALM`
-  - `KEYCLOAK_AUTH_REALM`
+- The OIDC sign-in and the `keycloakOrg` catalog provider use a Keycloak deployed into the test
+  cluster by `keycloak::deploy` ([lib/keycloak.sh](lib/keycloak.sh)), in the `rhdh-keycloak`
+  namespace.
+- The realm `rhdh-login-test` is imported from
+  [resources/keycloak/realm.json](resources/keycloak/realm.json). It contains the users
+  `KEYCLOAK_USER` and `KEYCLOAK_USER2` (`rhdh-qe` and `rhdh-qe-2`, the latter a member of
+  `rhdh-qe-2-team`), whose passwords come from the dedicated `KEYCLOAK_USER_PASS` and
+  `KEYCLOAK_USER2_PASS` secrets (not the GitHub account passwords). The client secret and admin
+  password are generated per run.
+- Keycloak is exposed through a Route on OpenShift and a plain-HTTP LoadBalancer Service on AKS,
+  EKS, and GKE. `keycloak::deploy` exports the `KEYCLOAK_AUTH_*` variables used by
+  `auth/secrets-rhdh-secrets.yaml`.
+- The EKS load balancer is annotated `internet-facing`, because the AWS Load Balancer Controller
+  creates an internal NLB by default. On the long-lived GKE and EKS clusters the `rhdh-keycloak`
+  namespace is deleted in cleanup, which releases the load balancer.
 
 ---
 

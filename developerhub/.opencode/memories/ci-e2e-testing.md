@@ -13,8 +13,8 @@ This document serves as a comprehensive starting point for LLMs working with the
 
 ### Technology Stack
 - **Testing Framework**: Playwright with TypeScript
-- **Node.js Version**: 22
-- **Package Manager**: Yarn 3.8.7
+- **Node.js Version**: Use `engines.node` in `e2e-tests/package.json`
+- **Package Manager**: Use `packageManager` in `e2e-tests/package.json`
 - **Test Runner**: Playwright Test
 - **Reporting**: HTML, JUnit XML, List reporters
 
@@ -77,7 +77,6 @@ test.beforeAll(async ({ }, testInfo) => {
    - `showcase-operator`: General functionality tests with base deployment using Operator
    - `showcase-operator-rbac`: General functionality tests with RBAC-enabled deployment using Operator
    - `showcase-runtime`: Runtime environment tests
-   - `showcase-runtime-db`: Runtime database tests
    - `showcase-sanity-plugins`: Plugin sanity checks
    - `showcase-upgrade`: Upgrade scenario tests
    - `showcase-localization-de`: German localization tests
@@ -85,19 +84,13 @@ test.beforeAll(async ({ }, testInfo) => {
    - `showcase-localization-fr`: French localization tests
    - `showcase-localization-it`: Italian localization tests
    - `showcase-localization-ja`: Japanese localization tests
-   - `any-test`: Use for debugging when you need to run a specific tests
+   - `any-test`: Use for debugging when you need to run a specific test
 
    **Note**: All project names are defined in `e2e-tests/playwright/projects.json` as the single source of truth. This file is consumed by:
    - `playwright.config.ts` via TypeScript import (`e2e-tests/playwright/projects.ts`)
    - CI/CD scripts via `.ci/pipelines/playwright-projects.sh` (exports as `$PW_PROJECT_*` variables)
 
-3. **Authentication Provider Tests** (`showcase-auth-providers`)
-   - OIDC (Red Hat Backstage Keycloak)
-   - Microsoft OAuth2
-   - GitHub authentication
-   - LDAP (Active Directory)
-
-4. **Plugin Tests** (`playwright/e2e/plugins/`)
+3. **Plugin Tests** (`playwright/e2e/plugins/`)
    - RBAC (Role-Based Access Control)
    - Kubernetes actions
    - Notifications
@@ -119,7 +112,7 @@ test.beforeAll(async ({ }, testInfo) => {
 7. **Localization Tests** (`playwright/e2e/localization/`)
    - Verify UI displays correctly translated strings
    - Supports **German (de)**, **Spanish (es)**, **French (fr)**, **Italian (it)**, and **Japanese (ja)**
-   - Runs as part of OCP nightly job (skipped for OSD-GCP)
+   - Runs in a dedicated `e2e-ocp-helm-localization-nightly` nightly job
    - Uses `showcase-localization-de`, `showcase-localization-es`, `showcase-localization-fr`, `showcase-localization-it`, `showcase-localization-ja` Playwright projects
    - Translation files located in `translations/` directory
    - Test helper: `e2e-tests/playwright/e2e/localization/locale.ts`
@@ -144,7 +137,27 @@ testing::run_tests "${RELEASE_NAME}" "${NAMESPACE}" "${PLAYWRIGHT_PROJECT}" "${U
 
 #### Local Development Scripts
 
-Available yarn scripts in `e2e-tests/package.json` for local development:
+The package aliases below require an environment already prepared by CI. For local tests,
+run the equivalent project through `local-test.sh` so Bitwarden secrets and certificate files
+are prepared correctly:
+
+```bash
+cd e2e-tests
+BW_SESSION="$(env -u BW_CLEANEXIT bw unlock --raw)" && export BW_SESSION
+BASE_URL=https://deployed-rhdh.example.com NAME_SPACE=showcase ./local-test.sh -- --project=showcase --headed
+```
+
+Set `NAME_SPACE_RBAC` for RBAC projects and `NAME_SPACE_RUNTIME` for the runtime project to the
+corresponding deployed namespace. Caller-supplied namespaces and cluster connection values
+are preserved. Host and container runs both download the current public AWS RDS CA bundle;
+a failed download never falls back to a stored bundle.
+
+Secret names, both Bitwarden profiles, recovery from failed checks, and creating or rotating
+secrets are documented in `docs/e2e-tests/managing-e2e-secrets.md`; generic CLI usage lives in the
+[upstream Secrets API](https://redhat-developer.github.io/rhdh-e2e-test-utils/api/secrets.html).
+Read that guide before changing a local runner or adding a secret.
+
+Package aliases for CI or an already prepared environment:
 
 ```bash
 # Showcase tests - OpenShift deployments (Helm)
@@ -163,9 +176,6 @@ yarn showcase-operator-rbac        # Operator showcase tests with RBAC
 yarn showcase-runtime              # Runtime configuration tests
 yarn showcase-upgrade              # Upgrade scenario tests
 
-# Authentication provider tests
-yarn showcase-auth-providers       # Auth provider tests
-
 # Plugin tests
 yarn showcase-sanity-plugins       # Plugin sanity tests
 
@@ -177,81 +187,61 @@ yarn showcase-localization-it      # Italian localization tests
 yarn showcase-localization-ja      # Japanese localization tests
 
 # Utility scripts
-yarn lint:check                    # Lint checking
-yarn lint:fix                      # Lint fixing
-yarn tsc                           # TypeScript compilation
-yarn prettier:check                # Prettier checking
-yarn prettier:fix                  # Prettier fixing
+yarn lint                          # Oxlint checking
+yarn lint:fix                      # Oxlint fixing
+yarn fmt:check                     # Oxfmt checking
+yarn fmt                           # Oxfmt fixing
+yarn test:unit                     # Vitest unit and runner regression tests
+yarn shellcheck                    # Shell script checking
 ```
+
+Unit tests live under `e2e-tests/unit/` and use Vitest imports. Playwright specs use
+the coverage-instrumented imports described in `e2e-coverage-imports`. Run unit tests
+for changes to the local runners, stream decoder, and shared test utilities without
+requiring a deployment. Run the relevant Playwright project for live E2E verification.
+The current workspace has no `tsc:check` script; do not report a separate TypeScript
+compilation check unless one was actually run.
 
 **Note**: The CI pipeline no longer uses yarn script aliases. Instead, it runs Playwright directly with `yarn playwright test --project=<project-name>`. This decouples the namespace from the test project name, enabling more flexible namespace and test project reuse.
 
 ### Environment Variables
 
 All the important environment variables are sourced in `.ci/pipelines/env_variables.sh`
-Most of them are populated by secrets from the Vault.
+CI secrets are mounted by OpenShift CI; local runners select equivalent names from Bitwarden.
 
 ⚠️ Important Notice
-Do not place any secrets directly into a file.
-All sensitive information must be stored in the Vault.
+Do not persist local test secrets in `.env` files.
+Store local credentials in the approved Bitwarden collection and CI secrets in the configured
+OpenShift CI secret store. Local wrappers transport profile-selected values through FD 3,
+materialize private files where needed, and load secrets into the test child environment.
+
+CI retains the explicit `/tmp/secrets/<field>` reads and aliases in `env_variables.sh`.
+The local container decodes its stream into a private tmpfs at that same path, so it
+uses the original CI sourcing. Normalize both Azure certificate spellings to
+`azure-db-certificates.pem` and reject conflicting aliases before writing files.
+
+Host tests use `e2e-tests/local-test-secrets.ts` with the installed package's stream
+decoder and child-process runner, without sourcing CI setup. Caller connection values
+and namespaces are preserved; profile-supplied process controls and cluster-admin
+credentials are excluded. The cluster-login helper reads only its two explicit fields
+from the separate ephemeral-cluster profile.
+
+Keep runtime secret files outside `SHARED_DIR` (flat cross-step state) and `ARTIFACT_DIR`
+(public artifacts). The host adapter removes its private certificate directory after the
+test process exits; container secrets retain their tmpfs lifecycle. Keep tracing disabled for secret-bearing
+commands, and keep secret values out of process arguments and container environment flags. Store each GSM credential as a separate raw field for Prow censoring, as documented
+in [OpenShift CI secret protection guidance](https://docs.ci.openshift.org/how-tos/adding-a-new-secret-to-ci-gsm/#protecting-secrets-from-leaking).
 
 ### Test Configuration
 
 Playwright configuration (`e2e-tests/playwright.config.ts`):
 - **Timeout**: 90 seconds global, 10-15 seconds for actions
 - **Retries**: 2 on CI, 0 locally
-- **Workers**: 3 parallel workers
+- **Workers**: 3 on CI; Playwright's default locally, with project-specific overrides
 - **Viewport**: 1920x1080
-- **Video**: Enabled for all tests
-- **Screenshots**: Only on failure
+- **Video**: Retain on failure
+- **Screenshots**: Enabled for all tests
 - **Trace**: Retain on failure
-
-### Key Differences: showcase-auth-providers vs Other Showcase Projects
-
-The `showcase-auth-providers` project has several significant differences from other showcase projects, particularly in deployment and configuration:
-
-#### **Namespace and Release Management**
-- **Other Showcase Projects**: Use standard namespace patterns (`showcase-ci-nightly`, `showcase-rbac-nightly`)
-- **showcase-auth-providers**: Uses dedicated namespace `showcase-auth-providers` and release `rhdh-auth-providers`
-- **Logging**: Dedicated logs folder: `e2e-tests/auth-providers-logs`
-
-#### **Test Retry Configuration**
-- **Other Showcase Projects**: Typically use 2 retries (CI default)
-- **showcase-auth-providers**: Configured with only 1 retry due to the complexity of authentication provider setup and teardown
-
-#### **Configuration and Deployment Approach**
-- **Other Showcase Projects**: Use Bash scripts for configuration and deployment
-- **showcase-auth-providers**: Uses TypeScript for configuration and deployment management
-- **Configuration Files**: Uses different configuration files compared to other showcase projects:
-  - `e2e-tests/playwright/e2e/auth-providers/` directory structure with TypeScript test files
-  - Dedicated values file: `.ci/pipelines/value_files/values_showcase-auth-providers.yaml`
-  - TypeScript-based test configuration instead of Bash scripts
-  - Dynamic RHDH instance management (create, update, restart, delete)
-
-#### **Required Plugins and Dependencies**
-- **Other Showcase Projects**: Standard plugin dependencies
-- **showcase-auth-providers**: Requires specific plugins exported to `dynamic-plugins-root`:
-  - `backstage-community-plugin-catalog-backend-module-keycloak-dynamic`
-  - `backstage-plugin-catalog-backend-module-github-org-dynamic`
-  - `backstage-plugin-catalog-backend-module-msgraph-dynamic`
-  - `backstage-community-plugin-rbac`
-
-#### **Authentication Provider Coverage**
-- **Other Showcase Projects**: Standard authentication testing
-- **showcase-auth-providers**: Tests multiple authentication providers:
-  - OIDC using Red Hat Backstage Keycloak (RHBK)
-  - Microsoft OAuth2 provider
-  - GitHub authentication
-  - LDAP using Active Directory (commented out)
-
-#### **Test Structure and Files**
-- **Other Showcase Projects**: Standard test file patterns
-- **showcase-auth-providers**: Dedicated test structure:
-  - `e2e-tests/playwright/e2e/auth-providers/` directory
-  - Individual test files: `oidc.spec.ts`, `microsoft.spec.ts`, `github.spec.ts`, `ldap.spec.ts`
-  - Tests verify: supported resolvers, user/group ingestion, nested groups, session token configuration
-
-These differences make `showcase-auth-providers` a specialized testing environment focused on validating authentication provider integrations rather than general RHDH functionality testing.
 
 ## CI/CD Infrastructure
 
@@ -267,7 +257,7 @@ Check the readme at `.ci/pipelines/README.md`
 2. **Cluster Management**: Managed via cluster claims
 3. **CI Job Types**: OCP, EKS, GKE, AKS environments
 4. **Authentication**: Keycloak as default provider
-5. **Secrets Management**: Vault-managed secrets
+5. **Secrets Management**: OpenShift CI mounted secrets; Bitwarden for local runs
 
 ### Cluster Pools
 
@@ -289,7 +279,8 @@ RHDH uses dedicated Hive cluster pools with the `rhdh` prefix on AWS `us-east-2`
 ### Test Execution Environment
 
 #### Local Development
-Tests are run directly using Playwright Test with Node.js 22 and Yarn 3.8.7 as specified in the technology stack above.
+Host tests run through `local-test.sh` using the Node.js and Yarn versions declared
+in `e2e-tests/package.json`. Container deployment and test runs use `local-run.sh`.
 
 #### CI/CD Pipeline Execution
 For CI/CD pipeline execution, tests run in a containerized environment using the image `.ci/images/Dockerfile`. This image is based on `mcr.microsoft.com/playwright` and uses Ubuntu as the base operating system.
@@ -339,18 +330,10 @@ The main script dispatches to job-specific handlers in `.ci/pipelines/jobs/`:
 - `handle_eks_helm` / `handle_eks_operator`: EKS Helm/Operator deployment
 - `handle_gke_helm` / `handle_gke_operator`: GKE Helm/Operator deployment
 - `handle_ocp_nightly`: OCP Helm nightly tests (also handles OSD-GCP Helm)
+- `handle_ocp_localization`: OCP Helm localization nightly tests
 - `handle_ocp_operator`: OCP Operator nightly tests (also handles OSD-GCP Operator)
 - `handle_ocp_pull`: OCP PR checks
-- `handle_auth_providers`: Auth provider tests
 - `handle_ocp_helm_upgrade`: Upgrade scenario tests
-
-#### Special Case: showcase-auth-providers Deployment
-
-The `showcase-auth-providers` project has a unique deployment workflow that differs significantly from other showcase projects:
-
-**Handler**: `handle_auth_providers()` function in `.ci/pipelines/jobs/auth-providers.sh`
-**Configuration**: Uses dedicated values file `values_showcase-auth-providers.yaml` with auth provider-specific settings
-**Test Execution**: Runs TypeScript-based tests from `e2e-tests/playwright/e2e/auth-providers/` directory
 
 ### Access and Debugging
 
@@ -360,10 +343,14 @@ For cluster pool admins, use the login script:
 .ci/pipelines/ocp-cluster-claim-login.sh
 ```
 
+It validates the Prow URL and resolves the cluster claim before loading Bitwarden
+credentials. Use `--no-console` for login only or `--open-console` to request the
+console explicitly. Non-interactive stdin skips the console prompt.
+
 #### Debugging Process
 1. Run the login script
 2. Provide Prow log URL when prompted
-3. Script will forward cluster web console URL and credentials
+3. Script resolves the claim, loads credentials, and logs in; console access is optional
 4. Ephemeral clusters are deleted after CI job termination
 
 ### CI Configuration Files
@@ -376,12 +363,8 @@ For cluster pool admins, use the login script:
 
 #### Local Debugging
 ```bash
-# Set local development flags
-export ISRUNNINGLOCAL=true
-export ISRUNNINGLOCALDEBUG=true
-
 # Run tests locally
-yarn playwright test --project showcase-auth-providers --workers 1
+./local-test.sh -- --project=showcase --workers=1
 ```
 
 #### CI Debugging
@@ -391,8 +374,8 @@ yarn playwright test --project showcase-auth-providers --workers 1
 4. **Test Failures**: Review test reports and screenshots
 
 #### Common Debugging Tools
-- **Playwright Inspector**: `yarn playwright test --debug`
-- **Trace Viewer**: `yarn playwright show-trace`
+- **Playwright Inspector**: `./local-test.sh -- --project=PROJECT --debug`
+- **Trace analysis**: `npx playwright trace open "test-results/${TEST_PATH}/trace.zip"`, then `npx playwright trace errors` or `npx playwright trace actions`; finish with `npx playwright trace close`
 - **Screenshots**: Automatic on failure
 - **Video Recording**: Available for all tests
 
@@ -453,14 +436,12 @@ brew install gnu-sed
 ### Core Documentation
 - [E2E Testing CI Documentation](docs/e2e-tests/CI.md)
 - [Dynamic Plugins Documentation](docs/dynamic-plugins/index.md)
-- [Authentication Providers README](e2e-tests/playwright/e2e/auth-providers/README.md)
 - [OpenShift CI Pipeline README](.ci/pipelines/README.md)
 
 ### Configuration Files
 - [Playwright Project Names (Single Source of Truth)](e2e-tests/playwright/projects.json)
 - [Playwright Configuration](e2e-tests/playwright.config.ts)
 - [Package Configuration](e2e-tests/package.json)
-- [Dynamic Plugins Config](dynamic-plugins/package.json)
 - [CI Test Script](.ci/pipelines/openshift-ci-tests.sh)
 
 ### External Resources
@@ -474,7 +455,7 @@ brew install gnu-sed
 - [Cluster Login Script](.ci/pipelines/ocp-cluster-claim-login.sh)
 - [Test Reporting Script](.ci/pipelines/reporting.sh)
 - [Environment Variables](.ci/pipelines/env_variables.sh)
-- [Dynamic Plugin Installer](scripts/install-dynamic-plugins/install-dynamic-plugins.py)
+- [Dynamic Plugin Installer](https://github.com/redhat-developer/rhdh-plugins/tree/main/workspaces/install-dynamic-plugins)
 
 ## Test Configuration Files (Config Maps)
 
@@ -505,7 +486,6 @@ The choice of config map depends on the **Playwright test project** being execut
 - `showcase-localization-fr` - French localization tests
 - `showcase-localization-it` - Italian localization tests
 - `showcase-localization-ja` - Japanese localization tests
-- `showcase-auth-providers` - Authentication provider tests (uses special deployment process)
 
 #### **app-config-rhdh-rbac.yaml** (RBAC Configuration)
 
@@ -526,10 +506,6 @@ The choice of config map depends on the **Playwright test project** being execut
 2. **Check the Playwright project configuration:**
    - Projects that exclude RBAC tests (using `testIgnore` for RBAC patterns) → Use `app-config-rhdh.yaml`
    - Projects that include RBAC tests (using `testMatch` for RBAC patterns) → Use `app-config-rhdh-rbac.yaml`
-
-### **Special Cases**
-
-1. **showcase-auth-providers**: Although it uses the non-RBAC config pattern, it has its own specialized deployment process with dedicated values file (`values_showcase-auth-providers.yaml`) and TypeScript-based configuration management.
 
 ### **Configuration Deployment Process**
 

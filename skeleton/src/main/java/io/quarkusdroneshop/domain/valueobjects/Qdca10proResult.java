@@ -6,7 +6,6 @@ import java.time.Instant;
 import io.quarkusdroneshop.domain.Item;
 import io.quarkusdroneshop.domain.valueobjects.OrderIn;
 import io.quarkusdroneshop.domain.valueobjects.OrderUp;
-import io.quarkusdroneshop.domain.valueobjects.RewardEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,18 +29,6 @@ public class Qdca10proResult {
                     madeBy
             );
 
-            // // 🎁 Pro条件：5個以上 → 15%還元
-            // if (orderIn.getQuantity() >= 5) {
-            //     BigDecimal rewardPoints = orderIn.getPrice()
-            //             .multiply(BigDecimal.valueOf(orderIn.getQuantity()))
-            //             .multiply(BigDecimal.valueOf(0.15)); // ← Proでは15%
-            //     RewardEvent rewardEvent = new RewardEvent(
-            //             orderIn.getName(),
-            //             orderIn.getItem().toString(),
-            //             rewardPoints
-            //     );
-            //     orderUp.setRewardEvent(rewardEvent);
-            // }
 
             return new Qdca10proResult(orderUp);
     }

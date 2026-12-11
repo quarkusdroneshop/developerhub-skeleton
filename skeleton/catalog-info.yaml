@@ -26,8 +26,5 @@ spec:
   system: ${{ values.system_name }}
   dependsOn:
     - resource:shop-asite-orders-in
-    - resource:shop-bsite-rewards
   consumesApis:
     - kafka-asite-orders-in
-  providesApis:
-    - kafka-bsite-rewards

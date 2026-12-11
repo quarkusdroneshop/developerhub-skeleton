@@ -65,14 +65,6 @@ spec:
           type: string
           title: 受信トピック名（dev）
           description: "開発環境で受信する Kafka トピック名（例: orders-in）"
-        create_topic_rewards:
-          type: boolean
-          title: 送信トピック（prod）を作成する
-          default: false
-        kafka_topic_rewards:
-          type: string
-          title: 送信するトピック名（send）
-          description: "リワードイベントを送信する Kafka トピック名（例: rewards）"
         kafka_topic_custom_comment:
           type: string
           title: 追加コメント (任意)
@@ -148,7 +140,6 @@ spec:
           image_tag: ${{ parameters.image_tag }}
           kafka_topic_orders_in_prod: ${{ parameters.kafka_topic_orders_in_prod }}
           kafka_topic_orders_in_dev: ${{ parameters.kafka_topic_orders_in_dev }}
-          kafka_topic_rewards: ${{ parameters.kafka_topic_rewards }}
           enable_checkstyle: ${{ parameters.enable_checkstyle }}
           enable_pmd: ${{ parameters.enable_pmd }}
           enable_semgrep: ${{ parameters.enable_semgrep }}
@@ -190,16 +181,6 @@ spec:
         site: ${{ "Aサイト" if parameters.system_name == "a-cluster" else ("Bサイト" if parameters.system_name == "b-cluster" else "Cサイト") }}
         repoSlug: ${{ parameters.git_owner_name }}/${{ parameters.git_repo_name }}
         comment: "${{ parameters.app_name }} が開発環境で受信するトピック。${{ parameters.kafka_topic_custom_comment }}"
-
-    - id: request-topic-rewards
-      name: Kafkaトピック作成依頼 (送信/rewards)
-      action: kafka:topic:request
-      if: ${{ parameters.create_topic_rewards and parameters.kafka_topic_rewards }}
-      input:
-        topicName: ${{ parameters.kafka_topic_rewards }}
-        site: ${{ "Aサイト" if parameters.system_name == "a-cluster" else ("Bサイト" if parameters.system_name == "b-cluster" else "Cサイト") }}
-        repoSlug: ${{ parameters.git_owner_name }}/${{ parameters.git_repo_name }}
-        comment: "${{ parameters.app_name }} が送信するリワードイベントのトピック。${{ parameters.kafka_topic_custom_comment }}"
 
     - id: create-namespace
       name: Namespace作成
@@ -732,7 +713,6 @@ spec:
         content: |
           ${{ steps['request-topic-orders-in-prod'].output.reply }}
           ${{ steps['request-topic-orders-in-dev'].output.reply }}
-          ${{ steps['request-topic-rewards'].output.reply }}
     links:
       - title: カタログエントリ (Overview / Docs / CI)
         icon: catalog

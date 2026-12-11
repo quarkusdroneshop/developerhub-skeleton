@@ -18,20 +18,21 @@
     "lint:fix": "backstage-cli package lint --fix",
     "clean": "backstage-cli package clean",
     "tsc": "tsc",
-    "export-dynamic": "yarn dlx @janus-idp/cli package export-dynamic-plugin",
+    "export-dynamic": "yarn dlx @red-hat-developer-hub/cli plugin export",
     "prettier:check": "prettier --ignore-unknown --check .",
     "prettier:fix": "prettier --ignore-unknown --write ."
   },
   "dependencies": {
-    "@backstage/catalog-model": "1.7.7",
-    "@backstage/core-components": "0.18.8",
-    "@backstage/core-plugin-api": "1.12.4",
-    "@backstage/plugin-catalog-react": "2.1.1",
-    "react": "^18.0.2",
-    "react-dom": "^18.0.2"
+    "@backstage/catalog-model": "1.10.0",
+    "@backstage/core-components": "^0.18.13",
+    "@backstage/core-plugin-api": "1.12.9",
+    "@backstage/frontend-plugin-api": "0.18.0",
+    "@backstage/plugin-catalog-react": "3.2.2",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
   },
   "devDependencies": {
-    "@backstage/cli": "0.36.0",
+    "@backstage/cli": "0.36.5",
     "@types/react": "^18",
     "@types/react-dom": "^18",
     "prettier": "3.8.1",
@@ -40,5 +41,20 @@
   "files": [
     "dist",
     "dist-dynamic"
-  ]
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./alpha": "./src/alpha.tsx",
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "alpha": [
+        "src/alpha.tsx"
+      ],
+      "package.json": [
+        "package.json"
+      ]
+    }
+  }
 }

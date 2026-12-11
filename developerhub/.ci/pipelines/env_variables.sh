@@ -1,5 +1,10 @@
 #!/bin/bash
 # shellcheck disable=SC2034
+if [[ -n "${ENV_VARIABLES_SOURCED:-}" ]]; then
+  return 0
+fi
+readonly ENV_VARIABLES_SOURCED=1
+
 set -a # Automatically export all variables
 
 # Define log file names and directories.
@@ -46,8 +51,6 @@ HELM_CHART_GKE_DIFF_VALUE_FILE_NAME="diff-values_showcase_GKE.yaml"
 HELM_CHART_RBAC_GKE_DIFF_VALUE_FILE_NAME="diff-values_showcase-rbac_GKE.yaml"
 HELM_CHART_EKS_DIFF_VALUE_FILE_NAME="diff-values_showcase_EKS.yaml"
 HELM_CHART_RBAC_EKS_DIFF_VALUE_FILE_NAME="diff-values_showcase-rbac_EKS.yaml"
-HELM_CHART_OSD_GCP_DIFF_VALUE_FILE_NAME="diff-values_showcase_OSD-GCP.yaml"
-HELM_CHART_RBAC_OSD_GCP_DIFF_VALUE_FILE_NAME="diff-values_showcase-rbac_OSD-GCP.yaml"
 HELM_CHART_SANITY_PLUGINS_DIFF_VALUE_FILE_NAME="diff-values_showcase-sanity-plugins.yaml"
 HELM_CHART_SANITY_PLUGINS_MERGED_VALUE_FILE_NAME="merged-values_showcase-sanity-plugins.yaml"
 
@@ -57,18 +60,29 @@ IMAGE_REGISTRY="${IMAGE_REGISTRY:-quay.io}"
 IMAGE_REPO="${IMAGE_REPO:-${QUAY_REPO:-rhdh-community/rhdh}}"
 QUAY_REPO="${IMAGE_REPO}" # Keep QUAY_REPO in sync for backward compatibility
 
-# Catalog index image reference.
-# Override via Gangway for RC (e.g., --catalog-index-image quay.io/rhdh/plugin-catalog-index:1.9-60) or
-# GA verification (e.g., --catalog-index-image registry.access.redhat.com/rhdh/plugin-catalog-index:1.9.4).
-CATALOG_INDEX_IMAGE="${CATALOG_INDEX_IMAGE:-}"
+# Catalog index image, derived from RELEASE_VERSION (main → :next, release-1.10 → :1.10).
+# Per-run (RC/GA/mirror): non-empty CATALOG_INDEX_IMAGE wins (Gangway / --catalog-index-image).
+if [[ -z "${CATALOG_INDEX_IMAGE:-}" ]]; then
+  CATALOG_INDEX_IMAGE="quay.io/rhdh/plugin-catalog-index:${RELEASE_VERSION}"
+fi
 if [[ -n "${CATALOG_INDEX_IMAGE}" ]]; then
-  # Derived components for Helm chart (requires separate registry/repository/tag)
+  # Derived components for Helm --set catalogIndex.image.{registry,repository,tag}
   CATALOG_INDEX_TAG="${CATALOG_INDEX_IMAGE##*:}"
   _CI_WITHOUT_TAG="${CATALOG_INDEX_IMAGE%:*}"
   CATALOG_INDEX_REGISTRY="${_CI_WITHOUT_TAG%%/*}"
   CATALOG_INDEX_REPO="${_CI_WITHOUT_TAG#*/}"
   unset _CI_WITHOUT_TAG
+else
+  unset CATALOG_INDEX_TAG CATALOG_INDEX_REGISTRY CATALOG_INDEX_REPO
 fi
+
+# Shared PostgreSQL image defaults for CI overrides and disconnected fallback.
+# The community chart historically defaulted to registry.redhat.io/rhel9/...
+# which is not pullable without a Red Hat pull secret in every environment.
+# Midstream jobs can override these values with the RHEL 10 PostgreSQL 18 image.
+POSTGRESQL_IMAGE_REGISTRY="${POSTGRESQL_IMAGE_REGISTRY:-quay.io}"
+POSTGRESQL_IMAGE_REPO="${POSTGRESQL_IMAGE_REPO:-fedora/postgresql-18}"
+POSTGRESQL_IMAGE_TAG="${POSTGRESQL_IMAGE_TAG:-latest}"
 
 # =============================================================================
 # Release and Namespace Configuration
@@ -113,8 +127,6 @@ QE_USER9_ID=$(cat /tmp/secrets/QE_USER9_ID)
 QE_USER9_PASS=$(cat /tmp/secrets/QE_USER9_PASS)
 K8S_CLUSTER_TOKEN_TEMPORARY=$(cat /tmp/secrets/K8S_CLUSTER_TOKEN_TEMPORARY)
 
-RHDH_PR_OS_CLUSTER_URL=$(cat /tmp/secrets/RHDH_PR_OS_CLUSTER_URL)
-RHDH_PR_OS_CLUSTER_TOKEN=$(cat /tmp/secrets/RHDH_PR_OS_CLUSTER_TOKEN)
 ENCODED_CLUSTER_NAME=$(echo "my-cluster" | base64)
 K8S_CLUSTER_API_SERVER_URL=$(printf "%s" "$K8S_CLUSTER_URL" | base64 | tr -d '\n')
 K8S_SERVICE_ACCOUNT_TOKEN=$K8S_CLUSTER_TOKEN_ENCODED
@@ -140,10 +152,29 @@ AZURE_DB_1_HOST=$(cat /tmp/secrets/AZURE_DB_1_HOST)
 AZURE_DB_2_HOST=$(cat /tmp/secrets/AZURE_DB_2_HOST)
 AZURE_DB_3_HOST=$(cat /tmp/secrets/AZURE_DB_3_HOST)
 AZURE_DB_4_HOST=$(cat /tmp/secrets/AZURE_DB_4_HOST)
-# Database TLS certificates (file paths to PEM files from Vault)
-# Store paths instead of content to avoid "Argument list too long" shell errors
-RDS_DB_CERTIFICATES_PATH="/tmp/secrets/rds-db-certificates.pem"
+# Database TLS certificates
+# Store paths instead of content to avoid "Argument list too long" shell errors.
+# The RDS trust store is the official AWS global bundle, downloaded at env-setup
+# time — the AWS CAs are public and rotate, so a stored copy goes stale, and the
+# full bundle does not fit the GSM secret size limit (RHDHBUGS-3744). No Vault
+# fallback on purpose: if the download fails, the file is absent and configured RDS
+# targets fail prerequisite validation instead of failing later with
+# SELF_SIGNED_CERT_IN_CHAIN.
+RDS_DB_CERTIFICATES_PATH="/tmp/rds-global-bundle.pem"
+if ! curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-time 30 -o "$RDS_DB_CERTIFICATES_PATH" "https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem"; then
+  echo "WARNING: could not download the AWS RDS global certificate bundle; configured RDS targets will fail CA validation"
+  rm -f "$RDS_DB_CERTIFICATES_PATH"
+fi
 AZURE_DB_CERTIFICATES_PATH="/tmp/secrets/azure-db-certificates.pem"
+
+# Cloud SQL Auth Proxy inputs. Keep credentials in files/Secrets, never Helm arguments.
+CLOUDSQL_USER="${CLOUDSQL_USER:-$(cat /tmp/secrets/CLOUDSQL_USER 2> /dev/null || true)}"
+CLOUDSQL_PASSWORD="${CLOUDSQL_PASSWORD:-$(cat /tmp/secrets/CLOUDSQL_PASSWORD 2> /dev/null || true)}"
+CLOUDSQL_INSTANCE_1="${CLOUDSQL_INSTANCE_1:-$(cat /tmp/secrets/CLOUDSQL_INSTANCE_1 2> /dev/null || true)}"
+CLOUDSQL_INSTANCE_2="${CLOUDSQL_INSTANCE_2:-$(cat /tmp/secrets/CLOUDSQL_INSTANCE_2 2> /dev/null || true)}"
+CLOUDSQL_INSTANCE_3="${CLOUDSQL_INSTANCE_3:-$(cat /tmp/secrets/CLOUDSQL_INSTANCE_3 2> /dev/null || true)}"
+CLOUDSQL_INSTANCE_4="${CLOUDSQL_INSTANCE_4:-$(cat /tmp/secrets/CLOUDSQL_INSTANCE_4 2> /dev/null || true)}"
+CLOUDSQL_SERVICE_ACCOUNT_JSON_PATH="${CLOUDSQL_SERVICE_ACCOUNT_JSON_PATH:-/tmp/secrets/cloudsql-service-account.json}"
 
 JUNIT_RESULTS="junit-results.xml"
 
@@ -166,48 +197,10 @@ AWS_SECRET_ACCESS_KEY=$(cat /tmp/secrets/AWS_SECRET_ACCESS_KEY)
 AWS_DEFAULT_REGION=$(cat /tmp/secrets/AWS_DEFAULT_REGION)
 AWS_EKS_PARENT_DOMAIN=$(cat /tmp/secrets/AWS_EKS_PARENT_DOMAIN)
 
-# authentication providers variables
-RHBK_BASE_URL=$(cat /tmp/secrets/AUTH_PROVIDERS_RHBK_BASE_URL)
-RHBK_CLIENT_SECRET=$(cat /tmp/secrets/AUTH_PROVIDERS_RHBK_CLIENT_SECRET)
-RHBK_CLIENT_ID=$(cat /tmp/secrets/AUTH_PROVIDERS_RHBK_CLIENT_ID)
-RHBK_REALM=$(cat /tmp/secrets/AUTH_PROVIDERS_RHBK_REALM)
-DEFAULT_USER_PASSWORD=$(cat /tmp/secrets/AUTH_PROVIDERS_DEFAULT_USER_PASSWORD)
-DEFAULT_USER_PASSWORD_2=$(cat /tmp/secrets/AUTH_PROVIDERS_DEFAULT_USER_PASSWORD_2)
-
-AUTH_PROVIDERS_ARM_CLIENT_ID=$(cat /tmp/secrets/AUTH_PROVIDERS_ARM_CLIENT_ID)
-AUTH_PROVIDERS_ARM_CLIENT_SECRET=$(cat /tmp/secrets/AUTH_PROVIDERS_ARM_CLIENT_SECRET)
-AUTH_PROVIDERS_ARM_SUBSCRIPTION_ID=$(cat /tmp/secrets/AUTH_PROVIDERS_ARM_SUBSCRIPTION_ID)
-AUTH_PROVIDERS_ARM_TENANT_ID=$(cat /tmp/secrets/AUTH_PROVIDERS_ARM_TENANT_ID)
-RHBK_LDAP_REALM=$(cat /tmp/secrets/RHBK_LDAP_REALM)
-RHBK_LDAP_CLIENT_ID=$(cat /tmp/secrets/RHBK_LDAP_CLIENT_ID)
-RHBK_LDAP_CLIENT_SECRET=$(cat /tmp/secrets/RHBK_LDAP_CLIENT_SECRET)
-RHBK_LDAP_USER_BIND=$(cat /tmp/secrets/RHBK_LDAP_USER_BIND)
-RHBK_LDAP_USER_PASSWORD=$(cat /tmp/secrets/RHBK_LDAP_USER_PASSWORD)
-RHBK_LDAP_TARGET=$(cat /tmp/secrets/RHBK_LDAP_TARGET)
-
-AUTH_PROVIDERS_AZURE_CLIENT_ID=$(cat /tmp/secrets/AUTH_PROVIDERS_AZURE_CLIENT_ID)
-AUTH_PROVIDERS_AZURE_CLIENT_SECRET=$(cat /tmp/secrets/AUTH_PROVIDERS_AZURE_CLIENT_SECRET)
-AUTH_PROVIDERS_AZURE_TENANT_ID=$(cat /tmp/secrets/AUTH_PROVIDERS_AZURE_TENANT_ID)
-
-AUTH_PROVIDERS_GH_ORG_NAME=$(cat /tmp/secrets/AUTH_PROVIDERS_GH_ORG_NAME)
-AUTH_PROVIDERS_GH_ORG_CLIENT_SECRET=$(cat /tmp/secrets/AUTH_PROVIDERS_GH_ORG_CLIENT_SECRET)
-AUTH_PROVIDERS_GH_ORG_CLIENT_ID=$(cat /tmp/secrets/AUTH_PROVIDERS_GH_ORG_CLIENT_ID)
-AUTH_PROVIDERS_GH_USER_PASSWORD=$(cat /tmp/secrets/AUTH_PROVIDERS_GH_USER_PASSWORD)
-AUTH_PROVIDERS_GH_USER_2FA=$(cat /tmp/secrets/AUTH_PROVIDERS_GH_USER_2FA)
-AUTH_PROVIDERS_GH_ADMIN_2FA=$(cat /tmp/secrets/AUTH_PROVIDERS_GH_ADMIN_2FA)
-AUTH_PROVIDERS_GH_ORG_APP_ID=$(cat /tmp/secrets/AUTH_PROVIDERS_GH_ORG_APP_ID)
-AUTH_PROVIDERS_GH_ORG1_PRIVATE_KEY=$(cat /tmp/secrets/AUTH_PROVIDERS_GH_ORG1_PRIVATE_KEY)
-AUTH_PROVIDERS_GH_ORG_WEBHOOK_SECRET=$(cat /tmp/secrets/AUTH_PROVIDERS_GH_ORG_WEBHOOK_SECRET)
-
-KEYCLOAK_AUTH_BASE_URL=$(cat /tmp/secrets/KEYCLOAK_AUTH_BASE_URL)
-KEYCLOAK_AUTH_CLIENTID=$(cat /tmp/secrets/KEYCLOAK_AUTH_CLIENTID)
-KEYCLOAK_AUTH_CLIENT_SECRET=$(cat /tmp/secrets/KEYCLOAK_AUTH_CLIENT_SECRET)
-KEYCLOAK_AUTH_LOGIN_REALM=$(cat /tmp/secrets/KEYCLOAK_AUTH_LOGIN_REALM)
-KEYCLOAK_AUTH_REALM=$(cat /tmp/secrets/KEYCLOAK_AUTH_REALM)
-
-PINGFEDERATE_BASE_URL=$(cat /tmp/secrets/PINGFEDERATE_BASE_URL)
-PINGFEDERATE_CLIENT_ID=$(cat /tmp/secrets/PINGFEDERATE_CLIENT_ID)
-PINGFEDERATE_CLIENT_SECRET=$(cat /tmp/secrets/PINGFEDERATE_CLIENT_SECRET)
+# KEYCLOAK_AUTH_* are exported by keycloak::deploy (lib/keycloak.sh)
+# Passwords of rhdh-qe and rhdh-qe-2 in the in-cluster Keycloak
+KEYCLOAK_USER_PASS=$(cat /tmp/secrets/KEYCLOAK_USER_PASS)
+KEYCLOAK_USER2_PASS=$(cat /tmp/secrets/KEYCLOAK_USER2_PASS)
 
 REGISTRY_REDHAT_IO_SERVICE_ACCOUNT_DOCKERCONFIGJSON=$(cat /tmp/secrets/REGISTRY_REDHAT_IO_SERVICE_ACCOUNT_DOCKERCONFIGJSON)
 
@@ -221,10 +214,6 @@ GITHUB_OAUTH_APP_ID_ENCODED=$(printf "%s" $GITHUB_OAUTH_APP_ID | base64 | tr -d 
 GITHUB_OAUTH_APP_SECRET_ENCODED=$(printf "%s" $GITHUB_OAUTH_APP_SECRET | base64 | tr -d '\n')
 
 BACKEND_SECRET=$(printf temp | base64 | tr -d '\n')
-
-AUTH_PROVIDERS_GITLAB_HOST=$(cat /tmp/secrets/AUTH_PROVIDERS_GITLAB_HOST)
-AUTH_PROVIDERS_GITLAB_TOKEN=$(cat /tmp/secrets/AUTH_PROVIDERS_GITLAB_TOKEN)
-AUTH_PROVIDERS_GITLAB_PARENT_ORG=$(cat /tmp/secrets/AUTH_PROVIDERS_GITLAB_PARENT_ORG)
 
 # GitHub App env vars for rotation (per-job override via override_github_app_env_with_prefix in utils.sh).
 # Values imported from Vault; mount secrets under /tmp/secrets/ with the same name as the var.
@@ -289,7 +278,8 @@ GITHUB_APP_WEBHOOK_SECRET_5=$(cat /tmp/secrets/GITHUB_APP_WEBHOOK_SECRET_HELM)
 #Default GitHub App env vars for showcase-rbac
 GITHUB_APP_APP_ID_RBAC=$(cat /tmp/secrets/GITHUB_APP_APP_ID_OPERATOR)
 GITHUB_APP_CLIENT_ID_RBAC=$(cat /tmp/secrets/GITHUB_APP_CLIENT_ID_OPERATOR)
-GITHUB_APP_PRIVATE_KEY_RBAC=$(cat /tmp/secrets/GITHUB_APP_CLIENT_SECRET_OPERATOR)
+GITHUB_APP_PRIVATE_KEY_RBAC=$(cat /tmp/secrets/GITHUB_APP_PRIVATE_KEY_OPERATOR)
+GITHUB_APP_CLIENT_SECRET_RBAC=$(cat /tmp/secrets/GITHUB_APP_CLIENT_SECRET_OPERATOR)
 GITHUB_APP_WEBHOOK_URL_RBAC=$(cat /tmp/secrets/GITHUB_APP_WEBHOOK_URL_OPERATOR)
 GITHUB_APP_WEBHOOK_SECRET_RBAC=$(cat /tmp/secrets/GITHUB_APP_WEBHOOK_SECRET_OPERATOR)
 

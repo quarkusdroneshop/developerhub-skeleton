@@ -3,18 +3,18 @@ global:
     # -- Array of YAML files listing dynamic plugins to include with those listed in the `plugins` field.
     # Relative paths are resolved from the working directory of the initContainer that will install the plugins (`/opt/app-root/src`).
     includes:
-      # -- List of dynamic plugin wrappers included in, or side-loaded as oci artifacts to, the `rhdh` container image, some of which are disabled by default.
+      # -- Default dynamic plugins sideloaded as OCI artifacts into RHDH, some of which are not enabled by default.
       - 'dynamic-plugins.default.yaml'
 
     # -- List of dynamic plugins, possibly overriding the plugins listed in `includes` files.
     # Every item defines the plugin `package` as a [NPM package spec](https://docs.npmjs.com/cli/v10/using-npm/package-spec),
-    # an optional `pluginConfig` with plugin-specific backstage configuration, and an optional `disabled` flag to disable/enable a plugin
+    # an optional `pluginConfig` with plugin-specific backstage configuration, and an optional `enabled` flag to enable/disable a plugin
     # listed in `includes` files. It also includes an `integrity` field that is used to verify the plugin package [integrity](https://w3c.github.io/webappsec-subresource-integrity/#integrity-metadata-description).
     plugins:
-      - package: ./dynamic-plugins/dist/red-hat-developer-hub-backstage-plugin-bulk-import-backend-dynamic
-        disabled: false
-      - package: ./dynamic-plugins/dist/red-hat-developer-hub-backstage-plugin-bulk-import
-        disabled: false
+      - package: ref://red-hat-developer-hub-backstage-plugin-bulk-import-backend
+        enabled: true
+      - package: ref://red-hat-developer-hub-backstage-plugin-bulk-import
+        enabled: true
         pluginConfig:
           dynamicPlugins:
             frontend:
@@ -28,8 +28,8 @@ global:
                     menuItem:
                       icon: bulkImportIcon
                       text: Bulk import
-      # - package: ./dynamic-plugins/dist/backstage-plugin-kubernetes-backend-dynamic
-      #   disabled: false
+      # - package: ref://backstage-plugin-kubernetes-backend
+      #   enabled: true
       #   pluginConfig:
       #     kubernetes:
       #       customResources:
@@ -55,8 +55,8 @@ global:
       #               authProvider: 'serviceAccount'
       #               skipTLSVerify: true
       #               serviceAccountToken: ${K8S_CLUSTER_TOKEN}
-      # - package: ./dynamic-plugins/dist/backstage-plugin-kubernetes
-      #   disabled: false
+      # - package: ref://backstage-plugin-kubernetes
+      #   enabled: true
       #   pluginConfig:
       #     dynamicPlugins:
       #       frontend:
@@ -71,8 +71,8 @@ global:
       #                   anyOf:
       #                     - hasAnnotation: backstage.io/kubernetes-id
       #                     - hasAnnotation: backstage.io/kubernetes-namespace
-      # - package: ./dynamic-plugins/dist/backstage-community-plugin-topology
-      #   disabled: false
+      # - package: ref://backstage-community-plugin-topology
+      #   enabled: true
       #   pluginConfig:
       #     dynamicPlugins:
       #       frontend:
@@ -88,23 +88,8 @@ global:
       #                   anyOf:
       #                     - hasAnnotation: backstage.io/kubernetes-id
       #                     - hasAnnotation: backstage.io/kubernetes-namespace
-      - package: ./dynamic-plugins/dist/backstage-community-plugin-quay
-        disabled: false
-        pluginConfig:
-          dynamicPlugins:
-            frontend:
-              backstage-community.plugin-quay:
-                mountPoints:
-                  - mountPoint: entity.page.image-registry/cards
-                    importName: QuayPage
-                    config:
-                      layout:
-                        gridColumn: 1 / -1
-                      if:
-                        anyOf:
-                        - isQuayAvailable
-      - package: ./dynamic-plugins/dist/backstage-community-plugin-tech-radar
-        disabled: false
+      - package: ref://backstage-community-plugin-tech-radar
+        enabled: true
         pluginConfig:
           dynamicPlugins:
             frontend:
@@ -124,8 +109,8 @@ global:
                       props:
                         width: 1500
                         height: 800
-      - package: ./dynamic-plugins/dist/backstage-community-plugin-rbac
-        disabled: false
+      - package: ref://backstage-community-plugin-rbac
+        enabled: true
         pluginConfig:
           dynamicPlugins:
             frontend:
@@ -142,8 +127,8 @@ global:
                 dynamicRoutes:
                   - path: /admin/rbac
                     importName: RbacPage
-      # - package: ./dynamic-plugins/dist/backstage-community-plugin-catalog-backend-module-keycloak-dynamic
-      #   disabled: false
+      # - package: ref://backstage-community-plugin-catalog-backend-module-keycloak
+      #   enabled: true
       #   pluginConfig:
       #     catalog:
       #       providers:
@@ -405,8 +390,8 @@ upstream:
     postgresqlDataDir: /var/lib/pgsql/data/userdata
     image:
       registry: quay.io
-      repository: fedora/postgresql-15
-      tag: latest@sha256:0088911223fd84fe0f08336e9f1383cc77dbf599f3a5e055cfdd3212dbc973d0
+      repository: fedora/postgresql-18
+      tag: latest@sha256:1f96385f645e5a6a4b133e58e254ea2eacca6312bfcae0e8f6980a17970e5be2
     auth:
       secretKeys:
         adminPasswordKey: postgres-password
