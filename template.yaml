@@ -105,6 +105,90 @@ spec:
           description: "デプロイ後のアプリに対して DAST を実行します（デプロイ完了後）"
           default: false
 
+    - title: 機能の実装 (Coding Agent)
+      description: >-
+        チェックを入れると、AI Agent (Coding Agent) が、ここで入力した仕様を満たすコードを書き、
+        テストを通し、PR を作成してマージします (リポジトリ作成直後の最初の実装のため、自動でマージします)。
+        仕様に空欄や未決事項があると、Agent は実装せず、質問を返して止まります。
+        実装には外部の AI サービス (Claude API) を使うため、入力した仕様とコードが外部に送られます (デモの内容を想定)。
+      properties:
+        implement_with_agent:
+          type: boolean
+          title: Coding Agent に最初の機能を実装させる
+          default: false
+      dependencies:
+        implement_with_agent:
+          oneOf:
+            - properties:
+                implement_with_agent:
+                  const: false
+            - required:
+                - spec_name
+                - functional_requirement
+                - precondition
+                - on_violation
+                - postcondition
+                - example_given
+                - example_when
+                - example_then
+                - agent_confirm
+              properties:
+                implement_with_agent:
+                  const: true
+                spec_name:
+                  type: string
+                  title: 仕様の名前
+                  description: 小文字英数字とハイフン (例 reward-point-grant)
+                  pattern: "^[a-z0-9][a-z0-9-]{0,63}$"
+                functional_requirement:
+                  type: string
+                  title: 機能要件 (FR-1)
+                  description: 何を実現するか
+                  ui:widget: textarea
+                  maxLength: 500
+                precondition:
+                  type: string
+                  title: 前提条件 (PRE-1)
+                  description: 処理を始めてよい状態
+                  maxLength: 300
+                on_violation:
+                  type: string
+                  title: 前提条件を満たさないときの扱い
+                  description: 例 拒否する、何もせず正常終了する (冪等)
+                  maxLength: 300
+                postcondition:
+                  type: string
+                  title: 事後条件 (POST-1)
+                  description: 処理後に必ず成り立つ状態
+                  maxLength: 300
+                example_given:
+                  type: string
+                  title: 受け入れ例 - 初期状態 (given)
+                  maxLength: 300
+                example_when:
+                  type: string
+                  title: 受け入れ例 - 操作 (when)
+                  maxLength: 300
+                example_then:
+                  type: string
+                  title: 受け入れ例 - 結果 (then)
+                  maxLength: 300
+                agent_instruction:
+                  type: string
+                  title: 追加の指示 (任意)
+                  ui:widget: textarea
+                  maxLength: 2000
+                agent_confirm:
+                  type: boolean
+                  title: コードの書き込みと PR の作成、マージを許可し、コードが外部の AI サービスに送られることを了承します
+                  description: >-
+                    この画面で「作成」を押すことが、Agent の操作 (clone、コード変更、コミット、push、
+                    PR の作成、最初の PR のマージ) の承認になります。
+                    実装のため、入力した仕様とリポジトリのコードが、外部の AI サービス (Anthropic の Claude API) に送られます。
+                    送る前に、秘密情報 (鍵・トークン・パスワードなど) とカード番号を検査し、見つかった場合は送らずに止めます。
+                    送った内容は、文字数とハッシュだけが監査ログに残ります。仕様やコードに、顧客データや認証情報を書かないでください。
+                  const: true
+
     - title: Tekton情報
       required: [tektonNamespace, clusterDomain]
       properties:
@@ -147,6 +231,23 @@ spec:
           enable_trivy: ${{ parameters.enable_trivy }}
           enable_wapiti: ${{ parameters.enable_wapiti }}
 
+    - id: fetch-spec
+      name: 機能仕様の取得
+      action: fetch:template
+      if: ${{ parameters.implement_with_agent }}
+      input:
+        url: ./spec-template
+        values:
+          spec_name: ${{ parameters.spec_name }}
+          target_service: quarkusdroneshop-${{ parameters.app_name }}
+          functional_requirement: ${{ parameters.functional_requirement }}
+          precondition: ${{ parameters.precondition }}
+          on_violation: ${{ parameters.on_violation }}
+          postcondition: ${{ parameters.postcondition }}
+          example_given: ${{ parameters.example_given }}
+          example_when: ${{ parameters.example_when }}
+          example_then: ${{ parameters.example_then }}
+
     - id: publish
       name: GitHubへPush
       action: publish:github
@@ -181,6 +282,20 @@ spec:
         site: ${{ "Aサイト" if parameters.system_name == "a-cluster" else ("Bサイト" if parameters.system_name == "b-cluster" else "Cサイト") }}
         repoSlug: ${{ parameters.git_owner_name }}/${{ parameters.git_repo_name }}
         comment: "${{ parameters.app_name }} が開発環境で受信するトピック。${{ parameters.kafka_topic_custom_comment }}"
+
+    # Coding Agent が、リポジトリの specs/ の仕様を満たす実装を書き、PR を作ってマージする (最初の実装のみ)。
+    # この画面の「作成」が承認になる (agent_confirm が true のときだけ実行される)。
+    # namespace / パイプラインの作成より前に置くので、最初のパイプライン実行は、実装後のコードをビルドする。
+    - id: implement
+      name: Coding Agent による機能の実装
+      action: ai:coding:implement
+      if: ${{ parameters.implement_with_agent }}
+      input:
+        specName: ${{ parameters.spec_name }}
+        repoSlug: ${{ parameters.git_owner_name }}/${{ parameters.git_repo_name }}
+        instruction: ${{ parameters.agent_instruction }}
+        initialCreation: true
+        confirm: ${{ parameters.agent_confirm }}
 
     - id: create-namespace
       name: Namespace作成

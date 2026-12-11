@@ -1,0 +1,36 @@
+# Developer Hub のウィザードで入力された機能仕様。Coding Agent が、この仕様を満たすよう実装する。
+# 値は YAML として安全に出力する (dump)。決められない点は open_questions に書く。
+feature: ${{ values.spec_name | dump }}
+target_service: ${{ values.target_service | dump }}
+summary: ${{ values.functional_requirement | dump }}
+
+functional_requirements:
+  - id: FR-1
+    text: ${{ values.functional_requirement | dump }}
+
+preconditions:
+  - id: PRE-1
+    text: ${{ values.precondition | dump }}
+    on_violation: ${{ values.on_violation | dump }}
+
+postconditions:
+  - id: POST-1
+    text: ${{ values.postcondition | dump }}
+
+invariants: []
+
+acceptance_examples:
+  - given: ${{ values.example_given | dump }}
+    when: ${{ values.example_when | dump }}
+    then: ${{ values.example_then | dump }}
+
+non_functional:
+  performance: "なし"
+  security: "なし"
+  observability: "なし"
+
+contracts:
+  events: "なし"
+  apis: "なし"
+
+open_questions: []

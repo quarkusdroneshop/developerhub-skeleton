@@ -3,6 +3,7 @@ import {
   createBackendModule,
 } from '@backstage/backend-plugin-api';
 import { scaffolderActionsExtensionPoint } from '@backstage/plugin-scaffolder-node';
+import { createCodingImplementAction } from './actions/codingImplement';
 import { createKafkaTopicRequestAction } from './actions/kafkaTopicRequest';
 
 export const kafkaTopicRequestScaffolderModule = createBackendModule({
@@ -15,7 +16,10 @@ export const kafkaTopicRequestScaffolderModule = createBackendModule({
         config: coreServices.rootConfig,
       },
       async init({ scaffolder, config }) {
-        scaffolder.addActions(createKafkaTopicRequestAction(config));
+        scaffolder.addActions(
+          createKafkaTopicRequestAction(config),
+          createCodingImplementAction(config),
+        );
       },
     });
   },
