@@ -18,6 +18,50 @@ export interface ChatResponse {
 const CHAT_REQUEST_MAX_RETRIES = 3;
 const CHAT_REQUEST_RETRY_DELAY_MS = 3000;
 
+/** Authorization などの追加ヘッダーを返す関数。認証が不要な環境では省略する。 */
+export type AuthHeaders = () => Promise<Record<string, string>>;
+
+export interface OidcClientConfig {
+  tokenUrl: string;
+  clientId: string;
+  clientSecret: string;
+}
+
+/**
+ * Keycloak の client credentials (サービスアカウント) でアクセストークンを取り、期限の少し前まで使い回す。
+ * Orchestrator は AUTH_ENFORCE=true のため、署名付きのトークンが無いと 401 になる。
+ * シークレットはログにも例外にも出さない。
+ */
+export function createServiceAuth(cfg: OidcClientConfig): AuthHeaders {
+  let cached: { token: string; expiresAt: number } | undefined;
+  return async () => {
+    const now = Date.now();
+    if (!cached || cached.expiresAt - 30_000 < now) {
+      const res = await fetch(cfg.tokenUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'client_credentials',
+          client_id: cfg.clientId,
+          client_secret: cfg.clientSecret,
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`token request failed: ${res.status}`);
+      }
+      const j = (await res.json()) as { access_token?: string; expires_in?: number };
+      if (!j.access_token) {
+        throw new Error('token request failed: no access_token');
+      }
+      cached = {
+        token: j.access_token,
+        expiresAt: now + (j.expires_in ?? 60) * 1000,
+      };
+    }
+    return { Authorization: `Bearer ${cached.token}` };
+  };
+}
+
 function isNetworkError(error: unknown): boolean {
   return error instanceof TypeError;
 }
@@ -36,13 +80,17 @@ export async function sendChatMessage(
   message: string,
   threadId: string,
   onStatus?: (status: string) => void,
+  authHeaders?: AuthHeaders,
 ): Promise<ChatResponse> {
   for (let attempt = 0; ; attempt++) {
     let streamStarted = false;
     try {
       const res = await fetch(`${baseUrl}/api/v1/chat`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authHeaders ? await authHeaders() : {}),
+        },
         body: JSON.stringify({
           message,
           thread_id: threadId,
@@ -101,12 +149,16 @@ export async function sendChatMessage(
 export async function approveTask(
   baseUrl: string,
   threadId: string,
+  authHeaders?: AuthHeaders,
 ): Promise<{ thread_id: string; status: string; reply?: string }> {
   for (let attempt = 0; ; attempt++) {
     try {
       const res = await fetch(`${baseUrl}/api/v1/approve`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authHeaders ? await authHeaders() : {}),
+        },
         body: JSON.stringify({ thread_id: threadId, approved: true }),
       });
       if (!res.ok) {

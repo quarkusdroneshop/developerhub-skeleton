@@ -3,10 +3,19 @@ import type { Config } from '@backstage/config';
 import {
   approveTask,
   buildRequestMessage,
+  createServiceAuth,
   sendChatMessage,
 } from '../kafkaChatClient';
 
 export function createKafkaTopicRequestAction(config: Config) {
+  // aiAgent.oidc が設定されていれば、Keycloak のサービスアカウントのトークンを付けて呼ぶ
+  const tokenUrl = config.getOptionalString('aiAgent.oidc.tokenUrl');
+  const clientId = config.getOptionalString('aiAgent.oidc.clientId');
+  const clientSecret = config.getOptionalString('aiAgent.oidc.clientSecret');
+  const authHeaders =
+    tokenUrl && clientId && clientSecret
+      ? createServiceAuth({ tokenUrl, clientId, clientSecret })
+      : undefined;
   return createTemplateAction({
     id: 'kafka:topic:request',
     description:
@@ -41,15 +50,20 @@ export function createKafkaTopicRequestAction(config: Config) {
         comment ?? '',
       );
 
+      if (!authHeaders) {
+        ctx.logger.warn(
+          'aiAgent.oidc が未設定のため、認証なしで呼び出します (AUTH_ENFORCE=true の Orchestrator では 401 になります)。',
+        );
+      }
       ctx.logger.info(`AI Agent へ依頼を送信しています: ${topicName}`);
       const res = await sendChatMessage(baseUrl, message, threadId, status => {
         ctx.logger.info(status);
-      });
+      }, authHeaders);
 
       let reply = res.reply;
       if (res.requires_approval) {
         ctx.logger.info('承認待ちのため自動承認します...');
-        const approveRes = await approveTask(baseUrl, threadId);
+        const approveRes = await approveTask(baseUrl, threadId, authHeaders);
         reply = approveRes.reply ?? approveRes.status;
       }
 

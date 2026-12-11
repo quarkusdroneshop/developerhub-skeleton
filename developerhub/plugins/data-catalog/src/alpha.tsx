@@ -7,7 +7,6 @@ const dataCatalogEntityContent = EntityContentBlueprint.make({
   params: {
     path: 'data-catalog',
     title: 'データカタログ',
-    group: 'development',
     filter: entity => ['resource', 'api'].includes(entity.kind.toLowerCase()),
     loader: () =>
       import('./components/DataCatalogPage').then(m => <m.DataCatalogContent />),
