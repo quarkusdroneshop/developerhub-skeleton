@@ -190,9 +190,17 @@ spec:
           default: quarkusdroneshop-cicd
         clusterDomain:
           type: string
-          title: クラスタードメイン
-          description: apps. から始まるドメイン名を記載
-          default: apps.cluster-8gdqh.8gdqh.sandbox2204.opentlc.com
+          title: デプロイ先のクラスター
+          description: Tekton を作るクラスターを選びます (ドメインを入力する必要はありません)
+          enum:
+            - ocp.5v9sq.sandbox3948.opentlc.com
+            - ocp.jkxjh.sandbox136.opentlc.com
+            - ocp.rs8bq.sandbox417.opentlc.com
+          enumNames:
+            - A クラスター (5v9sq.sandbox3948)
+            - B クラスター (jkxjh.sandbox136)
+            - C クラスター (rs8bq.sandbox417)
+          default: ocp.jkxjh.sandbox136.opentlc.com
 
     - title: 所有者情報
       required: [owner]
@@ -283,7 +291,7 @@ spec:
       action: http:backstage:request
       input:
         method: PATCH
-        path: /proxy/${{ "target-cluster-a" if "sandbox780" in parameters.clusterDomain else ("target-cluster-b" if "sandbox2372" in parameters.clusterDomain else ("target-cluster-c" if "sandbox850" in parameters.clusterDomain else "target-cluster")) }}/api/v1/namespaces/${{ parameters.tektonNamespace }}?fieldManager=backstage&force=true
+        path: /proxy/${{ "target-cluster-a" if "sandbox3948" in parameters.clusterDomain else ("target-cluster-b" if "sandbox136" in parameters.clusterDomain else ("target-cluster-c" if "sandbox417" in parameters.clusterDomain else "target-cluster")) }}/api/v1/namespaces/${{ parameters.tektonNamespace }}?fieldManager=backstage&force=true
         headers:
           Content-Type: application/apply-patch+yaml
         body: |
@@ -297,7 +305,7 @@ spec:
       action: http:backstage:request
       input:
         method: PATCH
-        path: /proxy/${{ "target-cluster-a" if "sandbox780" in parameters.clusterDomain else ("target-cluster-b" if "sandbox2372" in parameters.clusterDomain else ("target-cluster-c" if "sandbox850" in parameters.clusterDomain else "target-cluster")) }}/api/v1/namespaces/${{ parameters.tektonNamespace }}/persistentvolumeclaims/quarkusdroneshop-${{ parameters.app_name }}-shared-workspace-pvc?fieldManager=backstage&force=true
+        path: /proxy/${{ "target-cluster-a" if "sandbox3948" in parameters.clusterDomain else ("target-cluster-b" if "sandbox136" in parameters.clusterDomain else ("target-cluster-c" if "sandbox417" in parameters.clusterDomain else "target-cluster")) }}/api/v1/namespaces/${{ parameters.tektonNamespace }}/persistentvolumeclaims/quarkusdroneshop-${{ parameters.app_name }}-shared-workspace-pvc?fieldManager=backstage&force=true
         headers:
           Content-Type: application/apply-patch+yaml
         body: |
@@ -318,7 +326,7 @@ spec:
       action: http:backstage:request
       input:
         method: PATCH
-        path: /proxy/${{ "target-cluster-a" if "sandbox780" in parameters.clusterDomain else ("target-cluster-b" if "sandbox2372" in parameters.clusterDomain else ("target-cluster-c" if "sandbox850" in parameters.clusterDomain else "target-cluster")) }}/apis/tekton.dev/v1/namespaces/${{ parameters.tektonNamespace }}/pipelines/build-and-push-quarkusdroneshop-${{ parameters.app_name }}?fieldManager=backstage&force=true
+        path: /proxy/${{ "target-cluster-a" if "sandbox3948" in parameters.clusterDomain else ("target-cluster-b" if "sandbox136" in parameters.clusterDomain else ("target-cluster-c" if "sandbox417" in parameters.clusterDomain else "target-cluster")) }}/apis/tekton.dev/v1/namespaces/${{ parameters.tektonNamespace }}/pipelines/build-and-push-quarkusdroneshop-${{ parameters.app_name }}?fieldManager=backstage&force=true
         headers:
           Content-Type: application/apply-patch+yaml
         body: |
@@ -767,7 +775,7 @@ spec:
       action: http:backstage:request
       input:
         method: POST
-        path: /proxy/${{ "target-cluster-a" if "sandbox780" in parameters.clusterDomain else ("target-cluster-b" if "sandbox2372" in parameters.clusterDomain else ("target-cluster-c" if "sandbox850" in parameters.clusterDomain else "target-cluster")) }}/apis/tekton.dev/v1/namespaces/${{ parameters.tektonNamespace }}/pipelineruns
+        path: /proxy/${{ "target-cluster-a" if "sandbox3948" in parameters.clusterDomain else ("target-cluster-b" if "sandbox136" in parameters.clusterDomain else ("target-cluster-c" if "sandbox417" in parameters.clusterDomain else "target-cluster")) }}/apis/tekton.dev/v1/namespaces/${{ parameters.tektonNamespace }}/pipelineruns
         headers:
           Content-Type: application/json
         body:
