@@ -65,11 +65,13 @@ const filled = (s?: string) => (s ?? '').trim() !== '';
 
 /** 要件の入力行 (常に 1 行以上)。 */
 export const requirementRows = (v: CodingSpec): string[] =>
-  v.functional_requirements && v.functional_requirements.length ? v.functional_requirements : [''];
+  v.functional_requirements && v.functional_requirements.length
+    ? v.functional_requirements.map(t => (typeof t === 'string' ? t : ''))   // minItems で、フォームが [undefined] を作る
+    : [''];
 
 /** 入力のある要件だけ。 */
 export const filledRequirements = (v: CodingSpec): string[] =>
-  (v.functional_requirements ?? []).map(t => t.trim()).filter(Boolean);
+  (v.functional_requirements ?? []).map(t => (typeof t === 'string' ? t.trim() : '')).filter(Boolean);
 
 /** 必須項目ごとの、入力の有無 (画面のチップと、進み具合に使う)。 */
 export function checks(v: CodingSpec): Array<{ label: string; ok: boolean }> {
@@ -162,7 +164,7 @@ export function codingSpecValidation(
     validation.addError(`未入力の項目があります: ${missing.join('、')}`);
   }
   const rows = value?.functional_requirements ?? [];
-  if (rows.length > 1 && rows.some(t => !t.trim())) {
+  if (rows.length > 1 && rows.some(t => typeof t !== 'string' || !t.trim())) {
     validation.addError('空の要件の行があります。書くか、✕ で消してください。');
   }
   const bad = sendTopicError(value?.send_topic);

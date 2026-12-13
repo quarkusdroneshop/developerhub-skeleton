@@ -9,6 +9,9 @@ import {
   missingRequired,
   progress,
   warnings,
+  requirementRows,
+  filledRequirements,
+  codingSpecValidation,
 } from './spec';
 
 // 記入例は、任意の欄 (null・金額・追加の指示) も埋める。任意の欄が空の状態を試すときは、これを使う
@@ -125,5 +128,14 @@ describe('multiple requirements', () => {
     expect(EXAMPLE.amount_representation).toContain('BigDecimal');
     expect(EXAMPLE.agent_instruction).toBeTruthy();
     expect(warnings({ ...EXAMPLE, send_topic: 'orders-up' })).toEqual([]);
+  });
+  it('survives the form\'s initial [undefined] (minItems: 1) without throwing', () => {
+    const v = { ...BARE, functional_requirements: [undefined] as unknown as string[] };
+    expect(requirementRows(v)).toEqual(['']);
+    expect(filledRequirements(v)).toEqual([]);
+    expect(missingRequired(v)).toContain('何を作るか');
+    expect(() => buildPreview(v, 'x')).not.toThrow();
+    const errors = { __errors: [] as string[], addError(m: string) { this.__errors.push(m); } };
+    expect(() => codingSpecValidation(v, errors as any)).not.toThrow();
   });
 });
