@@ -7,6 +7,7 @@ import {
   extractPullRequestUrl,
   sendChatMessage,
 } from '../kafkaChatClient';
+import { waitForCodingLlm } from '../codingLlm';
 
 // 1 回の実装で承認が必要な操作は、clone / 変更 (複数) / コミット / push / PR / マージ。
 // 暴走 (承認を無限に繰り返す) を防ぐため、上限を置く。
@@ -73,6 +74,12 @@ export function createCodingImplementAction(config: Config) {
           'aiAgent.oidc が未設定です。Coding Agent は認証なしでは呼び出せません。',
         );
       }
+
+      // このウィザードは、クラスタ内の Qwen4 が動いていることを前提にする。止まっていれば、起動して、使えるまで待つ
+      // (起動に 10〜40 分かかる。進捗はタスクのログに出る)。確保できなければ、実装せずに失敗させる。
+      await waitForCodingLlm(baseUrl, authHeaders, {
+        log: message => ctx.logger.info(message),
+      });
 
       const threadId = crypto.randomUUID();
       const message = buildCodingMessage(
