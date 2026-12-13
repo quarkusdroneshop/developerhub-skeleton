@@ -1,5 +1,5 @@
 import { waitForCodingLlm } from './codingLlm';
-import { requirePullRequestUrl } from './kafkaChatClient';
+import { countRepeat, requirePullRequestUrl } from './kafkaChatClient';
 
 const resp = (body: object, ok = true, status = 200) =>
   ({ ok, status, json: async () => body }) as unknown as Response;
@@ -119,5 +119,16 @@ describe('requirePullRequestUrl', () => {
     expect(() =>
       requirePullRequestUrl('指定されたファイルが見つからないようです。'),
     ).toThrow(/PR を作成しませんでした.*見つからない/);
+  });
+});
+
+describe('countRepeat', () => {
+  it('同じ内容が続くと数え、違う内容なら 1 に戻る', () => {
+    let r = countRepeat(undefined, 'エラー  A');
+    expect(r.count).toBe(1);
+    r = countRepeat(r, 'エラー A');
+    expect(r.count).toBe(2);
+    r = countRepeat(r, 'エラー B');
+    expect(r.count).toBe(1);
   });
 });

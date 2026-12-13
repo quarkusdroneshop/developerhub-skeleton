@@ -292,3 +292,20 @@ export function requirePullRequestUrl(text: string): string {
   }
   return url;
 }
+
+/** 承認の応答が、同じ内容のまま続いた回数の上限。これを超えたら、先へ進めないと見て止める。 */
+export const MAX_SAME_REPLY = 3;
+
+/**
+ * 承認のあとの応答が、直前と同じ内容 (同じツールが同じエラーで失敗し続けている等) かを数える。
+ * 戻り値は、同じ内容が連続した回数 (違う内容なら 1)。
+ */
+export function countRepeat(
+  previous: { text: string; count: number } | undefined,
+  text: string,
+): { text: string; count: number } {
+  const norm = text.replace(/\s+/g, ' ').trim();
+  return previous && previous.text === norm
+    ? { text: norm, count: previous.count + 1 }
+    : { text: norm, count: 1 };
+}

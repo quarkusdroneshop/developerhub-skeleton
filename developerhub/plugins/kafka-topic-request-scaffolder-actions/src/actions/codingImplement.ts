@@ -5,6 +5,8 @@ import {
   buildCodingMessage,
   createServiceAuth,
   requirePullRequestUrl,
+  countRepeat,
+  MAX_SAME_REPLY,
   sendChatMessage,
 } from '../kafkaChatClient';
 import { waitForCodingLlm } from '../codingLlm';
@@ -102,6 +104,7 @@ export function createCodingImplementAction(config: Config) {
       let reply = res.reply;
       let pending = res.requires_approval;
       let rounds = 0;
+      let same: { text: string; count: number } | undefined;
       while (pending) {
         if (++rounds > MAX_APPROVAL_ROUNDS) {
           throw new Error(
@@ -112,6 +115,14 @@ export function createCodingImplementAction(config: Config) {
         const approved = await approveTask(baseUrl, threadId, authHeaders);
         reply = approved.reply ?? approved.status;
         pending = approved.requires_approval === true;
+        if (pending) {
+          same = countRepeat(same, reply);
+          if (same.count >= MAX_SAME_REPLY) {
+            throw new Error(
+              `同じ応答が ${same.count} 回続いたため中断しました (先へ進めません)。応答: ${same.text.slice(0, 300)}。thread_id=${threadId}`,
+            );
+          }
+        }
       }
 
       ctx.logger.info(reply);
