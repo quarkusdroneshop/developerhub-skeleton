@@ -110,7 +110,8 @@ spec:
         チェックを入れると、AI Agent (Coding Agent) が、ここで入力した仕様を満たすコードを書き、
         テストを通し、PR を作成してマージします (リポジトリ作成直後の最初の実装のため、自動でマージします)。
         仕様に空欄や未決事項があると、Agent は実装せず、質問を返して止まります。
-        実装には外部の AI サービス (Claude API) を使うため、入力した仕様とコードが外部に送られます (デモの内容を想定)。
+        実装には、クラスタ内で動かす Qwen4 (GPU) を使います。入力した仕様とコードは、外部の AI サービスには送られません。
+        GPU ノードが停止しているときは、起動に 10〜40 分かかることがあります。
       properties:
         implement_with_agent:
           type: boolean
@@ -173,6 +174,21 @@ spec:
                   type: string
                   title: 受け入れ例 - 結果 (then)
                   maxLength: 300
+                invalid_input_handling:
+                  type: string
+                  title: 入力が null・欠損・不正なときの扱い (任意。推奨)
+                  description: >-
+                    例 null の注文合計は付与なしにする、必須項目が欠けたイベントは捨てて記録だけ残す。
+                    また、前提条件を満たさない値が計算の部分に直接渡ったとき、判定をどちらが持つか (呼び出し側だけ / 計算側も 0 を返す) も書くと確実です。
+                    書かないと、実装とテストで、扱いが食い違うことがあります。
+                  ui:widget: textarea
+                  maxLength: 400
+                amount_representation:
+                  type: string
+                  title: 金額・数量の表現 (任意。金額を扱う場合は推奨)
+                  description: >-
+                    例 金額は BigDecimal、小数 2 桁 (120.00 と 120.0 は別の値になるため、桁数を決める)、比較は compareTo を使う。
+                  maxLength: 300
                 agent_instruction:
                   type: string
                   title: 追加の指示 (任意)
@@ -180,13 +196,12 @@ spec:
                   maxLength: 2000
                 agent_confirm:
                   type: boolean
-                  title: コードの書き込みと PR の作成、マージを許可し、コードが外部の AI サービスに送られることを了承します
+                  title: コードの書き込みと PR の作成、マージを許可します
                   description: >-
                     この画面で「作成」を押すことが、Agent の操作 (clone、コード変更、コミット、push、
                     PR の作成、最初の PR のマージ) の承認になります。
-                    実装のため、入力した仕様とリポジトリのコードが、外部の AI サービス (Anthropic の Claude API) に送られます。
-                    送る前に、秘密情報 (鍵・トークン・パスワードなど) とカード番号を検査し、見つかった場合は送らずに止めます。
-                    送った内容は、文字数とハッシュだけが監査ログに残ります。仕様やコードに、顧客データや認証情報を書かないでください。
+                    実装は、クラスタ内の Qwen4 が行います。入力した仕様とリポジトリのコードは、外部の AI サービスには送られません。
+                    それでも、仕様やコードに、顧客データや認証情報を書かないでください (PR とリポジトリに残ります)。
                   const: true
 
     - title: Tekton情報
@@ -247,6 +262,8 @@ spec:
           example_given: ${{ parameters.example_given }}
           example_when: ${{ parameters.example_when }}
           example_then: ${{ parameters.example_then }}
+          invalid_input_handling: ${{ parameters.invalid_input_handling }}
+          amount_representation: ${{ parameters.amount_representation }}
 
     - id: publish
       name: GitHubへPush

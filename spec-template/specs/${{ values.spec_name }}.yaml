@@ -17,7 +17,18 @@ postconditions:
   - id: POST-1
     text: ${{ values.postcondition | dump }}
 
+# 契約外の入力の扱いと、金額の表現。入力があるときだけ出力する (空欄のときは、従来どおり空)。
+{% if values.invalid_input_handling or values.amount_representation %}
+invariants:
+{% if values.invalid_input_handling %}
+  - ${{ values.invalid_input_handling | dump }}
+{% endif %}
+{% if values.amount_representation %}
+  - ${{ values.amount_representation | dump }}
+{% endif %}
+{% else %}
 invariants: []
+{% endif %}
 
 acceptance_examples:
   - given: ${{ values.example_given | dump }}
