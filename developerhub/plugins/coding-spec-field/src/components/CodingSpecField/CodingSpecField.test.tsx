@@ -53,7 +53,8 @@ describe('CodingSpecFieldComponent', () => {
     const pre = document.querySelector('pre')!.textContent!;
     expect(pre).toContain('feature: "reward"');
     expect(pre).toContain('リワードポイント');
-    expect(pre).toContain('invariants: []');
+    expect(pre).toContain('FR-2');
+    expect(pre).toContain('compareTo');
   });
 
   it('reflects typed text in the preview and adds an invariant', () => {
@@ -104,5 +105,19 @@ describe('CodingSpecFieldComponent', () => {
     render(<Host />);
     fireEvent.change(screen.getByLabelText('send_topic'), { target: { value: 'Bad Name' } });
     expect(screen.getAllByText(/小文字の英数字/).length).toBeGreaterThan(0);
+  });
+
+  it('adds and removes requirement rows', () => {
+    render(<Host />);
+    expect(screen.queryByLabelText('functional_requirement_2')).toBeNull();
+    fireEvent.click(screen.getByText('＋ 要件を追加'));
+    fireEvent.change(screen.getByLabelText('functional_requirement_1'), { target: { value: '要件 A' } });
+    fireEvent.change(screen.getByLabelText('functional_requirement_2'), { target: { value: '要件 B' } });
+    const pre = document.querySelector('pre')!.textContent!;
+    expect(pre).toContain('id: FR-1');
+    expect(pre).toContain('id: FR-2');
+    fireEvent.click(screen.getByLabelText('remove requirement 1'));
+    expect(document.querySelector('pre')!.textContent).toContain('text: "要件 B"');
+    expect(screen.queryByLabelText('functional_requirement_2')).toBeNull();
   });
 });

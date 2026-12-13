@@ -2,11 +2,13 @@
 # 値は YAML として安全に出力する (dump)。決められない点は open_questions に書く。
 feature: ${{ values.spec_name | dump }}
 target_service: ${{ values.target_service | dump }}
-summary: ${{ values.functional_requirement | dump }}
+summary: ${{ values.functional_requirements[0] | dump }}
 
 functional_requirements:
-  - id: FR-1
-    text: ${{ values.functional_requirement | dump }}
+{% for t in values.functional_requirements %}
+  - id: FR-${{ loop.index }}
+    text: ${{ t | dump }}
+{% endfor %}
 
 preconditions:
   - id: PRE-1

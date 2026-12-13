@@ -8,10 +8,12 @@ import {
   TextKey,
   VIOLATION_CHOICES,
   buildPreview,
+  checks,
+  filledRequirements,
+  requirementRows,
   isNewTopic,
   sendTopicError,
   topicChoices,
-  missingRequired,
   progress,
   warnings,
 } from '../../spec';
@@ -117,9 +119,13 @@ export const CodingSpecFieldComponent = (
   const choices = topicChoices(topics.entities, system);
   const rx = v.receive_topics ?? [];
   const sendErr = sendTopicError(v.send_topic);
+  const reqRows = requirementRows(v);
+  const setReq = (i: number, text: string) =>
+    onChange({ ...v, functional_requirements: reqRows.map((t, j) => (j === i ? text : t)) });
+  const removeReq = (i: number) =>
+    onChange({ ...v, functional_requirements: reqRows.filter((_, j) => j !== i) });
   const feature =
     (formContext?.formData as { spec_name?: string } | undefined)?.spec_name ?? '';
-  const missing = missingRequired(v);
   const { done, total } = progress(v);
   const isCustomViolation = !!v.on_violation && !VIOLATION_CHOICES.includes(v.on_violation);
   const [customMode, setCustomMode] = useState(isCustomViolation);
@@ -162,7 +168,34 @@ export const CodingSpecFieldComponent = (
               クリア
             </Button>
           </div>
-          {field('functional_requirement', '1〜2 文で。誰が、いつ、何をするか')}
+          {reqRows.map((t, i) => (
+            <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 8 }}>
+              <span className={c.chip} style={{ marginTop: 6, flex: 'none' }}>FR-{i + 1}</span>
+              <TextField
+                multiline
+                minRows={2}
+                fullWidth
+                variant="outlined"
+                size="small"
+                placeholder="1〜2 文で。誰が、いつ、何をするか"
+                value={t}
+                onChange={e => setReq(i, e.target.value)}
+                onBlur={() => setTouched(true)}
+                error={touched && i === 0 && !t.trim() && filledRequirements(v).length === 0}
+                helperText={touched && i === 0 && !t.trim() && filledRequirements(v).length === 0 ? '入力してください' : undefined}
+                InputProps={{ classes: { root: c.inputRoot, input: c.input } }}
+                inputProps={{ 'aria-label': `functional_requirement_${i + 1}` }}
+              />
+              {reqRows.length > 1 && (
+                <Button size="small" aria-label={`remove requirement ${i + 1}`} onClick={() => removeReq(i)}>
+                  ✕
+                </Button>
+              )}
+            </div>
+          ))}
+          <Button size="small" variant="outlined" onClick={() => onChange({ ...v, functional_requirements: [...reqRows, ''] })}>
+            ＋ 要件を追加
+          </Button>
         </div>
 
         <div className={c.card}>
@@ -333,14 +366,11 @@ export const CodingSpecFieldComponent = (
           <div className={c.head}><Typography variant="subtitle2">入力の確認</Typography></div>
           <div className={c.bar}><div className={c.barFill} style={{ width: `${Math.round((done / total) * 100)}%` }} /></div>
           <div className={c.chips}>
-            {REQUIRED.map(r => {
-              const ok = !missing.includes(r.label);
-              return (
-                <span key={r.key} className={`${c.chip} ${ok ? c.chipOk : ''}`}>
-                  {ok ? '入力済み' : '未入力'} {r.label}
-                </span>
-              );
-            })}
+            {checks(v).map(r => (
+              <span key={r.label} className={`${c.chip} ${r.ok ? c.chipOk : ''}`}>
+                {r.ok ? '入力済み' : '未入力'} {r.label}
+              </span>
+            ))}
           </div>
           {warnings(v).map(w => (
             <div key={w} className={c.warn}>{w}</div>

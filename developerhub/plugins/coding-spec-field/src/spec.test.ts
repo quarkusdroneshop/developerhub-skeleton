@@ -11,6 +11,9 @@ import {
   warnings,
 } from './spec';
 
+// 記入例は、任意の欄 (null・金額・追加の指示) も埋める。任意の欄が空の状態を試すときは、これを使う
+const BARE = { ...EXAMPLE, invalid_input_handling: '', amount_representation: '', agent_instruction: '' };
+
 describe('coding spec', () => {
   it('reports every required field as missing for an empty spec', () => {
     expect(missingRequired({})).toHaveLength(6);
@@ -27,7 +30,7 @@ describe('coding spec', () => {
   });
 
   it('warns about null handling even when the spec is complete', () => {
-    const done = { ...EXAMPLE, send_topic: 'orders-up' };   // トピックは選択済みとする
+    const done = { ...BARE, send_topic: 'orders-up' };   // トピックは選択済みとする
     expect(warnings(done)).toHaveLength(1);
     expect(warnings(done)[0]).toContain('null');
     expect(warnings({ ...done, invalid_input_handling: 'null は付与なし' })).toEqual([]);
@@ -38,16 +41,16 @@ describe('coding spec', () => {
   });
 
   it('puts optional fields into invariants only when filled', () => {
-    expect(buildPreview(EXAMPLE, 'x')).toContain('invariants: []');
+    expect(buildPreview(BARE, 'x')).toContain('invariants: []');
     const p = buildPreview(
-      { ...EXAMPLE, invalid_input_handling: 'null は "付与なし": 記録する', amount_representation: 'BigDecimal 2 桁' },
+      { ...BARE, invalid_input_handling: 'null は "付与なし": 記録する', amount_representation: 'BigDecimal 2 桁' },
       'x',
     );
     expect(p).toContain('invariants:\n  - "null は \\"付与なし\\": 記録する"\n  - "BigDecimal 2 桁"');
   });
 
   it('quotes values so that YAML special characters stay safe', () => {
-    const p = buildPreview({ ...EXAMPLE, functional_requirement: 'a: b # c' }, 'x');
+    const p = buildPreview({ ...EXAMPLE, functional_requirements: ['a: b # c'] }, 'x');
     expect(p).toContain('text: "a: b # c"');
   });
 
@@ -85,13 +88,30 @@ describe('kafka topics', () => {
     expect(sendTopicError('')).toBeUndefined();
   });
   it('writes a kafka section only when topics are chosen', () => {
-    expect(buildPreview(EXAMPLE, 'x')).not.toContain('kafka:');
+    expect(buildPreview(BARE, 'x')).not.toContain('kafka:');
     const p = buildPreview({ ...EXAMPLE, receive_topics: ['orders-in'], send_topic: 'orders-up', send_topic_new: true }, 'x');
     expect(p).toContain('kafka:\n  consumes:\n    - topic: "orders-in"\n  produces:\n    - topic: "orders-up"\n      create: true');
   });
   it('warns when no topic is chosen', () => {
-    expect(warnings(EXAMPLE).some(w => w.includes('トピック'))).toBe(true);
-    expect(warnings({ ...EXAMPLE, invalid_input_handling: 'x', send_topic: 'orders-up' })).toEqual([]);
+    expect(warnings(BARE).some(w => w.includes('トピック'))).toBe(true);
+    expect(warnings({ ...BARE, invalid_input_handling: 'x', send_topic: 'orders-up' })).toEqual([]);
   });
 });
 
+describe('multiple requirements', () => {
+  it('numbers each filled requirement FR-1, FR-2 in the preview', () => {
+    const p = buildPreview({ ...BARE, functional_requirements: ['A', '', 'B'] }, 'x');
+    expect(p).toContain('  - id: FR-1\n    text: "A"\n  - id: FR-2\n    text: "B"');
+  });
+  it('counts a blank-only list as missing, and any filled row as present', () => {
+    expect(missingRequired({ ...BARE, functional_requirements: ['  ', ''] })).toEqual(['何を作るか']);
+    expect(missingRequired({ ...BARE, functional_requirements: ['', 'B'] })).toEqual([]);
+  });
+  it('the example has two requirements and fills the optional fields too', () => {
+    expect(EXAMPLE.functional_requirements).toHaveLength(2);
+    expect(EXAMPLE.invalid_input_handling).toContain('null');
+    expect(EXAMPLE.amount_representation).toContain('BigDecimal');
+    expect(EXAMPLE.agent_instruction).toBeTruthy();
+    expect(warnings({ ...EXAMPLE, send_topic: 'orders-up' })).toEqual([]);
+  });
+});

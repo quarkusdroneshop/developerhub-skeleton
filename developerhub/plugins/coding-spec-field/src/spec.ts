@@ -2,7 +2,8 @@
 // プレビューは、spec-template (specs/<名前>.yaml) の出力と同じ形にする。値は JSON 文字列 (YAML の有効な文字列)。
 
 export type CodingSpec = {
-  functional_requirement?: string;
+  /** 機能要件 (複数行。1 行が 1 つの要件 FR-n) */
+  functional_requirements?: string[];
   precondition?: string;
   on_violation?: string;
   postcondition?: string;
@@ -21,16 +22,17 @@ export type CodingSpec = {
 };
 
 /** 文字列の入力欄 (トピックの配列・真偽値を除く)。 */
-export type TextKey = Exclude<keyof CodingSpec, 'receive_topics' | 'send_topic_new'>;
+export type TextKey = Exclude<keyof CodingSpec, 'functional_requirements' | 'receive_topics' | 'send_topic_new'>;
 
 export const REQUIRED: Array<{ key: TextKey; label: string }> = [
-  { key: 'functional_requirement', label: '何を作るか' },
   { key: 'precondition', label: '前提条件' },
   { key: 'postcondition', label: '事後条件' },
   { key: 'example_given', label: '最初の状態' },
   { key: 'example_when', label: '起きること' },
   { key: 'example_then', label: 'その結果' },
 ];
+
+export const REQUIREMENT_LABEL = '何を作るか';
 
 export const VIOLATION_CHOICES = [
   '何もせず正常終了する (冪等。エラーにしない)',
@@ -39,8 +41,10 @@ export const VIOLATION_CHOICES = [
 ];
 
 export const EXAMPLE: CodingSpec = {
-  functional_requirement:
+  functional_requirements: [
     '注文の合計が 100 ドル以上のとき、会員にリワードポイント (合計の 10%) を付与する',
+    '付与は、注文ごとに 1 回だけ行う (同じ完了を重複して受信しても、再び付与しない)',
+  ],
   precondition: '注文の合計が 100 ドル以上で、会員 ID がある',
   on_violation: VIOLATION_CHOICES[0],
   postcondition:
@@ -49,18 +53,40 @@ export const EXAMPLE: CodingSpec = {
     '会員 M1 の注文 O1。明細 2 件 (60.00 と 60.00)。両方とも完了済み',
   example_when: '2 件目の完了を受信する',
   example_then: 'O1 に 12 ポイントを付与し、付与の結果を 1 件出力する',
+  invalid_input_handling:
+    '注文の合計が null のときは、付与しない。会員 ID や注文 ID が欠けたイベントは、捨てて、記録だけ残す (エラーにしない)',
+  amount_representation:
+    '金額は BigDecimal、小数 2 桁 (120.00 と 120.0 は別の値になるため、桁数を揃える)。比較は compareTo を使う。ポイントは、整数で、切り捨て',
+  agent_instruction:
+    '既存の Kafka コンシューマーの書き方 (@Incoming、冪等な処理) に合わせる。テストは、JUnit 5 で、境界値 (合計がちょうど 100) を含める',
 };
 
 const filled = (s?: string) => (s ?? '').trim() !== '';
 
+/** 要件の入力行 (常に 1 行以上)。 */
+export const requirementRows = (v: CodingSpec): string[] =>
+  v.functional_requirements && v.functional_requirements.length ? v.functional_requirements : [''];
+
+/** 入力のある要件だけ。 */
+export const filledRequirements = (v: CodingSpec): string[] =>
+  (v.functional_requirements ?? []).map(t => t.trim()).filter(Boolean);
+
+/** 必須項目ごとの、入力の有無 (画面のチップと、進み具合に使う)。 */
+export function checks(v: CodingSpec): Array<{ label: string; ok: boolean }> {
+  return [
+    { label: REQUIREMENT_LABEL, ok: filledRequirements(v).length > 0 },
+    ...REQUIRED.map(r => ({ label: r.label, ok: filled(v[r.key]) })),
+  ];
+}
+
 /** 未入力の必須項目の表示名。 */
 export function missingRequired(v: CodingSpec): string[] {
-  return REQUIRED.filter(r => !filled(v[r.key])).map(r => r.label);
+  return checks(v).filter(c => !c.ok).map(c => c.label);
 }
 
 export function progress(v: CodingSpec): { done: number; total: number } {
-  const total = REQUIRED.length;
-  return { done: total - missingRequired(v).length, total };
+  const all = checks(v);
+  return { done: all.filter(c => c.ok).length, total: all.length };
 }
 
 /** 入力はできているが、実装とテストが食い違いやすい点。 */
@@ -104,8 +130,10 @@ export function buildPreview(v: CodingSpec, feature: string): string {
   const lines = [
     `feature: ${JSON.stringify(feature || 'first-feature')}`,
     'functional_requirements:',
-    '  - id: FR-1',
-    `    text: ${val(v.functional_requirement)}`,
+    ...(filledRequirements(v).length ? filledRequirements(v) : ['']).flatMap((t, i) => [
+      `  - id: FR-${i + 1}`,
+      `    text: ${val(t)}`,
+    ]),
     'preconditions:',
     '  - id: PRE-1',
     `    text: ${val(v.precondition)}`,
@@ -132,6 +160,10 @@ export function codingSpecValidation(
   const missing = missingRequired(value ?? {});
   if (missing.length > 0) {
     validation.addError(`未入力の項目があります: ${missing.join('、')}`);
+  }
+  const rows = value?.functional_requirements ?? [];
+  if (rows.length > 1 && rows.some(t => !t.trim())) {
+    validation.addError('空の要件の行があります。書くか、✕ で消してください。');
   }
   const bad = sendTopicError(value?.send_topic);
   if (bad) validation.addError(bad);

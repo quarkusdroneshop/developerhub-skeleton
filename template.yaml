@@ -70,7 +70,7 @@ spec:
                 title: 機能の仕様
                 ui:field: CodingSpecField
                 required:
-                - functional_requirement
+                - functional_requirements
                 - precondition
                 - on_violation
                 - postcondition
@@ -78,11 +78,15 @@ spec:
                 - example_when
                 - example_then
                 properties:
-                  functional_requirement:
-                    type: string
-                    title: 何を実現しますか (機能要件 FR-1)
-                    description: 1〜2 文で。誰が、いつ、何をするか
-                    maxLength: 500
+                  functional_requirements:
+                    type: array
+                    title: 何を実現しますか (機能要件。1 行が 1 つの要件 FR-n)
+                    description: 1 つの要件は 1〜2 文で。誰が、いつ、何をするか
+                    minItems: 1
+                    maxItems: 20
+                    items:
+                      type: string
+                      maxLength: 500
                   precondition:
                     type: string
                     title: どんなときに処理しますか (前提条件 PRE-1)
@@ -229,7 +233,7 @@ spec:
         values:
           spec_name: ${{ parameters.spec_name }}
           target_service: quarkusdroneshop-${{ parameters.app_name }}
-          functional_requirement: ${{ parameters.spec.functional_requirement }}
+          functional_requirements: ${{ parameters.spec.functional_requirements }}
           precondition: ${{ parameters.spec.precondition }}
           on_violation: ${{ parameters.spec.on_violation }}
           postcondition: ${{ parameters.spec.postcondition }}
