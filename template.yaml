@@ -19,11 +19,11 @@ spec:
         git_owner_name:
           type: string
           title: GitHub オーナー名
-          description: GitHubのオーナー名
+          description: リポジトリを作る GitHub のユーザー名か、Organization 名 (作成の権限が要ります)
         system_name:
           type: string
           title: クラスタタイプ
-          description: このコンポーネントを配置するクラスタのタイプ (リポジトリ名は、GitHub オーナー名とアプリケーション名から、自動で決まります)
+          description: このコンポーネントを配置するクラスタのタイプ (リポジトリ名は、アプリケーション名から、自動で quarkusdroneshop-<アプリケーション名> になります)
           enum:
             - a-cluster
             - b-cluster
@@ -258,7 +258,7 @@ spec:
       name: GitHubへPush
       action: publish:github
       input:
-        repoUrl: github.com?owner=${{ parameters.git_owner_name }}&repo=${{ parameters.git_owner_name }}-${{ parameters.app_name }}
+        repoUrl: github.com?owner=${{ parameters.git_owner_name }}&repo=quarkusdroneshop-${{ parameters.app_name }}
         defaultBranch: main
         repoVisibility: public
 
@@ -272,7 +272,7 @@ spec:
       input:
         topicName: ${{ parameters.spec.send_topic }}
         site: ${{ "Aサイト" if parameters.system_name == "a-cluster" else ("Bサイト" if parameters.system_name == "b-cluster" else "Cサイト") }}
-        repoSlug: ${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}
+        repoSlug: ${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}
         comment: ${{ parameters.app_name }} が送信するトピック (ウィザードで新規に入力)
 
     - id: implement
@@ -281,7 +281,7 @@ spec:
       if: ${{ parameters.implement_with_agent }}
       input:
         specName: ${{ parameters.spec_name }}
-        repoSlug: ${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}
+        repoSlug: ${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}
         instruction: ${{ parameters.spec.agent_instruction }}
         initialCreation: true
         confirm: ${{ parameters.agent_confirm }}
@@ -384,7 +384,7 @@ spec:
               - name: fetch-repository
                 params:
                   - name: url
-                    value: "https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}"
+                    value: "https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}"
                   - name: subdirectory
                     value: ''
                   - name: deleteExisting
@@ -742,7 +742,7 @@ spec:
       name: カタログ登録
       action: catalog:register
       input:
-        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}/blob/main
+        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}/blob/main
         catalogInfoPath: /catalog-info.yaml
         optional: true
 
@@ -750,7 +750,7 @@ spec:
       name: API カタログ登録
       action: catalog:register
       input:
-        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}/blob/main
+        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}/blob/main
         catalogInfoPath: /apis.yaml
         optional: true
 
@@ -758,7 +758,7 @@ spec:
       name: Resource カタログ登録
       action: catalog:register
       input:
-        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}/blob/main
+        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}/blob/main
         catalogInfoPath: /resources.yaml
         optional: true
 
@@ -766,7 +766,7 @@ spec:
       name: Kafka API カタログ登録
       action: catalog:register
       input:
-        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}/blob/main
+        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}/blob/main
         catalogInfoPath: /kafka-apis.yaml
         optional: true
 
@@ -822,9 +822,9 @@ spec:
         entityRef: ${{ steps['register'].output.entityRef }}
       - title: ソースコード (GitHub)
         icon: github
-        url: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}
+        url: https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}
       - title: README
         icon: docs
-        url: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}/blob/main/README.md
+        url: https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}/blob/main/README.md
       - title: テストレポート
         url: http://${{ parameters.app_name }}-test-report-${{ parameters.tektonNamespace }}.apps.${{ parameters.clusterDomain }}/
