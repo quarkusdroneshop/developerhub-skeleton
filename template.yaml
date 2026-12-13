@@ -139,40 +139,48 @@ spec:
                 spec_name:
                   type: string
                   title: 仕様の名前
-                  description: 小文字英数字とハイフン (例 reward-point-grant)
+                  description: 小文字英数字とハイフン。迷ったら、そのままで構いません (機能を特定する名前で、後から変えられます)
+                  default: first-feature
                   pattern: "^[a-z0-9][a-z0-9-]{0,63}$"
                 functional_requirement:
                   type: string
-                  title: 機能要件 (FR-1)
-                  description: 何を実現するか
+                  title: 何を実現しますか (機能要件 FR-1)
+                  description: 1〜2 文で。誰が、いつ、何をするか
+                  ui:placeholder: 例) 注文の合計が 100 ドル以上のとき、会員にリワードポイント (合計の 10%) を付与する
                   ui:widget: textarea
                   maxLength: 500
                 precondition:
                   type: string
-                  title: 前提条件 (PRE-1)
+                  title: どんなときに処理しますか (前提条件 PRE-1)
                   description: 処理を始めてよい状態
+                  ui:placeholder: 例) 注文の合計が 100 ドル以上で、会員 ID がある
                   maxLength: 300
                 on_violation:
                   type: string
-                  title: 前提条件を満たさないときの扱い
-                  description: 例 拒否する、何もせず正常終了する (冪等)
+                  title: それ以外のときはどうしますか (前提条件を満たさないときの扱い)
+                  description: 迷ったら、そのままで構いません
+                  default: 何もせず正常終了する (冪等。エラーにしない)
                   maxLength: 300
                 postcondition:
                   type: string
-                  title: 事後条件 (POST-1)
-                  description: 処理後に必ず成り立つ状態
+                  title: 処理のあとは、どうなっていますか (事後条件 POST-1)
+                  description: 処理後に必ず成り立つ状態。確かめられる形で書く
+                  ui:placeholder: 例) 付与したポイント (合計の 10%、小数は切り捨て) が、会員のポイントに 1 回だけ加算されている
                   maxLength: 300
                 example_given:
                   type: string
-                  title: 受け入れ例 - 初期状態 (given)
+                  title: "例 1/3: 最初の状態 (given)"
+                  ui:placeholder: 例) 会員 M1 の注文 O1。明細 2 件 (60.00 と 60.00)。両方とも完了済み
                   maxLength: 300
                 example_when:
                   type: string
-                  title: 受け入れ例 - 操作 (when)
+                  title: "例 2/3: 起きること (when)"
+                  ui:placeholder: 例) 2 件目の完了を受信する
                   maxLength: 300
                 example_then:
                   type: string
-                  title: 受け入れ例 - 結果 (then)
+                  title: "例 3/3: その結果 (then)"
+                  ui:placeholder: 例) O1 に 12 ポイントを付与し、付与の結果を 1 件出力する
                   maxLength: 300
                 invalid_input_handling:
                   type: string
