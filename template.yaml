@@ -10,7 +10,7 @@ spec:
 
   parameters:
     - title: アプリケーション情報
-      required: [app_name, git_owner_name, git_repo_name]
+      required: [app_name, git_owner_name]
       properties:
         app_name:
           type: string
@@ -20,19 +20,10 @@ spec:
           type: string
           title: GitHub オーナー名
           description: GitHubのオーナー名
-        git_repo_name:
-          type: string
-          title: GitHub リポジトリ名
-          description: 利用しているGitHubのリポジトリを記載
-        image_tag:
-          type: string
-          title: イメージ TAG
-          default: latest
-          description: 対象のイメージTAGを入力
         system_name:
           type: string
-          title: システム名
-          description: このコンポーネントが属するシステム名
+          title: クラスタタイプ
+          description: このコンポーネントを配置するクラスタのタイプ (リポジトリ名は、GitHub オーナー名とアプリケーション名から、自動で決まります)
           enum:
             - a-cluster
             - b-cluster
@@ -41,72 +32,15 @@ spec:
             - A クラスター
             - B クラスター
             - C クラスター
-
-    - title: Kafka トピック設定
-      description: >-
-        チェックを入れたトピックのみ、AI Agent が対象サイト(システム名から
-        自動判定: a-cluster→Aサイト / b-cluster→Bサイト / c-cluster→Cサイト)の
-        実ブローカー上に存在確認し、無ければ新規作成します。チェックしなければ
-        トピック名を入力していても作成は行われません。
-      properties:
-        create_topic_orders_in_prod:
-          type: boolean
-          title: 受信トピック（prod）を作成する
-          default: false
-        kafka_topic_orders_in_prod:
+        # イメージ TAG は、最後に置く (ほとんどの場合、既定の latest のままでよい)
+        image_tag:
           type: string
-          title: 受信トピック名（prod）
-          description: "本番環境で受信する Kafka トピック名（例: shop-asite.orders-in）"
-        create_topic_orders_in_dev:
-          type: boolean
-          title: 受信トピック（dev）を作成する
-          default: false
-        kafka_topic_orders_in_dev:
-          type: string
-          title: 受信トピック名（dev）
-          description: "開発環境で受信する Kafka トピック名（例: orders-in）"
-        kafka_topic_custom_comment:
-          type: string
-          title: 追加コメント (任意)
-          description: このトピックの用途や流すデータについて補足があれば入力してください
-          ui:widget: textarea
-
-    - title: テスト設定
-      description: "Pipeline で実施するテスト・スキャンを選択してください"
-      properties:
-        enable_checkstyle:
-          type: boolean
-          title: Checkstyle（コードスタイルチェック）
-          description: "Maven checkstyle:check を実行します（fetch 後すぐ並列実行）"
-          default: true
-        enable_pmd:
-          type: boolean
-          title: PMD（静的解析）
-          description: "Maven pmd:pmd を実行します（fetch 後すぐ並列実行）"
-          default: true
-        enable_semgrep:
-          type: boolean
-          title: Semgrep（SAST セキュリティスキャン）
-          description: "p/java, p/owasp-top-ten, p/secrets ルールでスキャンします（fetch 後すぐ並列実行）"
-          default: true
-        enable_gitleaks:
-          type: boolean
-          title: Gitleaks（シークレットスキャン）
-          description: "ソースコード中のシークレット漏洩を検出します（fetch 後すぐ並列実行・最速）"
-          default: true
-        enable_trivy:
-          type: boolean
-          title: Trivy（脆弱性スキャン）
-          description: "pom.xml を直接スキャンし CVE を検出します（fetch 後すぐ並列実行・ビルド不要）"
-          default: true
-        enable_wapiti:
-          type: boolean
-          title: Wapiti（Web セキュリティテスト / DAST）
-          description: "デプロイ後のアプリに対して DAST を実行します（デプロイ完了後）"
-          default: false
+          title: イメージ TAG
+          default: latest
+          description: 対象のイメージTAGを入力
 
     - title: 機能の実装 (Coding Agent)
-      description: チェックを入れると、AI Agent (Coding Agent) が、ここで入力した仕様を満たすコードを書き、 テストを通し、PR を作成してマージします (リポジトリ作成直後の最初の実装のため、自動でマージします)。 仕様に空欄や未決事項があると、Agent は実装せず、質問を返して止まります。 実装には、クラスタ内で動かす Qwen4 (GPU) を使います。入力した仕様とコードは、外部の AI サービスには送られません。 GPU ノードが停止しているときは、起動に 10〜40 分かかることがあります。
+      description: チェックを入れると、AI Agent (Coding Agent) が、ここで入力した仕様を満たすコードを書き、 テストを通し、PR を作成してマージします (リポジトリ作成直後の最初の実装のため、自動でマージします)。 仕様に空欄や未決事項があると、Agent は実装せず、質問を返して止まります。 実装には、クラスタ内で動かす Qwen4 (GPU) を使います。入力した仕様とコードは、外部の AI サービスには送られません。 Qwen4 が停止しているときは、実装の開始時に、自動で起動して、使えるまで待ちます (10〜40 分かかります。進捗はタスクのログに出ます。確保できないときは、実装せずに失敗します)。
       properties:
         implement_with_agent:
           type: boolean
@@ -191,11 +125,57 @@ spec:
                     type: string
                     title: 追加の指示 (任意)
                     maxLength: 2000
+                  receive_topics:
+                    type: array
+                    title: 受信トピック (登録済みから選ぶ)
+                    items:
+                      type: string
+                  send_topic:
+                    type: string
+                    title: 送信トピック (選ぶか、入力する。入力した新しい名前は、新規に作る)
+                    maxLength: 249
+                  send_topic_new:
+                    type: boolean
+                    title: 送信トピックが新規か (入力欄が決める)
               agent_confirm:
                 type: boolean
                 title: コードの書き込みと PR の作成、マージを許可します
                 description: この画面で「作成」を押すことが、Agent の操作 (clone、コード変更、コミット、push、 PR の作成、最初の PR のマージ) の承認になります。 実装は、クラスタ内の Qwen4 が行います。入力した仕様とリポジトリのコードは、外部の AI サービスには送られません。 それでも、仕様やコードに、顧客データや認証情報を書かないでください (PR とリポジトリに残ります)。
                 const: true
+
+    - title: テスト設定
+      description: "Pipeline で実施するテスト・スキャンを選択してください"
+      properties:
+        enable_checkstyle:
+          type: boolean
+          title: Checkstyle（コードスタイルチェック）
+          description: "Maven checkstyle:check を実行します（fetch 後すぐ並列実行）"
+          default: true
+        enable_pmd:
+          type: boolean
+          title: PMD（静的解析）
+          description: "Maven pmd:pmd を実行します（fetch 後すぐ並列実行）"
+          default: true
+        enable_semgrep:
+          type: boolean
+          title: Semgrep（SAST セキュリティスキャン）
+          description: "p/java, p/owasp-top-ten, p/secrets ルールでスキャンします（fetch 後すぐ並列実行）"
+          default: true
+        enable_gitleaks:
+          type: boolean
+          title: Gitleaks（シークレットスキャン）
+          description: "ソースコード中のシークレット漏洩を検出します（fetch 後すぐ並列実行・最速）"
+          default: true
+        enable_trivy:
+          type: boolean
+          title: Trivy（脆弱性スキャン）
+          description: "pom.xml を直接スキャンし CVE を検出します（fetch 後すぐ並列実行・ビルド不要）"
+          default: true
+        enable_wapiti:
+          type: boolean
+          title: Wapiti（Web セキュリティテスト / DAST）
+          description: "デプロイ後のアプリに対して DAST を実行します（デプロイ完了後）"
+          default: false
 
     - title: Tekton情報
       required: [tektonNamespace, clusterDomain]
@@ -230,8 +210,9 @@ spec:
           owner: ${{ parameters.owner }}
           system_name: ${{ parameters.system_name }}
           image_tag: ${{ parameters.image_tag }}
-          kafka_topic_orders_in_prod: ${{ parameters.kafka_topic_orders_in_prod }}
-          kafka_topic_orders_in_dev: ${{ parameters.kafka_topic_orders_in_dev }}
+          # 受信トピックは、「機能の実装」の仕様で選んだ最初のもの (未選択なら orders-in)。prod と dev で同じ名前を使う
+          kafka_topic_orders_in_prod: ${{ parameters.spec.receive_topics[0] if (parameters.spec.receive_topics | length) else "orders-in" }}
+          kafka_topic_orders_in_dev: ${{ parameters.spec.receive_topics[0] if (parameters.spec.receive_topics | length) else "orders-in" }}
           enable_checkstyle: ${{ parameters.enable_checkstyle }}
           enable_pmd: ${{ parameters.enable_pmd }}
           enable_semgrep: ${{ parameters.enable_semgrep }}
@@ -257,52 +238,38 @@ spec:
           example_then: ${{ parameters.spec.example_then }}
           invalid_input_handling: ${{ parameters.spec.invalid_input_handling }}
           amount_representation: ${{ parameters.spec.amount_representation }}
+          receive_topics: ${{ parameters.spec.receive_topics }}
+          send_topic: ${{ parameters.spec.send_topic }}
+          send_topic_new: ${{ parameters.spec.send_topic_new }}
 
     - id: publish
       name: GitHubへPush
       action: publish:github
       input:
-        repoUrl: github.com?owner=${{ parameters.git_owner_name }}&repo=${{ parameters.git_repo_name }}
+        repoUrl: github.com?owner=${{ parameters.git_owner_name }}&repo=${{ parameters.git_owner_name }}-${{ parameters.app_name }}
         defaultBranch: main
         repoVisibility: public
-
-    # 各トピックのチェックボックスがONの場合のみ、AI Agent 経由で対象サイトの
-    # 実ブローカー上に作成する (存在しなければ新規作成、存在すればスキップ)。
-    # 対象サイトは system_name (a/b/c-cluster) から自動判定する。
-    # kafka-topic-request-template.yaml と同じ kafka:topic:request アクションを
-    # 使う。repoSlug は git_owner_name/git_repo_name (このテンプレートで指定した
-    # Gitリポジトリ)を渡し、AI Agent が README/ソースコードを参照して
-    # OpenMetadata登録用の説明文を組み立てられるようにする。
-    - id: request-topic-orders-in-prod
-      name: Kafkaトピック作成依頼 (受信/prod)
-      action: kafka:topic:request
-      if: ${{ parameters.create_topic_orders_in_prod and parameters.kafka_topic_orders_in_prod }}
-      input:
-        topicName: ${{ parameters.kafka_topic_orders_in_prod }}
-        site: ${{ "Aサイト" if parameters.system_name == "a-cluster" else ("Bサイト" if parameters.system_name == "b-cluster" else "Cサイト") }}
-        repoSlug: ${{ parameters.git_owner_name }}/${{ parameters.git_repo_name }}
-        comment: "${{ parameters.app_name }} が本番環境で受信するトピック。${{ parameters.kafka_topic_custom_comment }}"
-
-    - id: request-topic-orders-in-dev
-      name: Kafkaトピック作成依頼 (受信/dev)
-      action: kafka:topic:request
-      if: ${{ parameters.create_topic_orders_in_dev and parameters.kafka_topic_orders_in_dev }}
-      input:
-        topicName: ${{ parameters.kafka_topic_orders_in_dev }}
-        site: ${{ "Aサイト" if parameters.system_name == "a-cluster" else ("Bサイト" if parameters.system_name == "b-cluster" else "Cサイト") }}
-        repoSlug: ${{ parameters.git_owner_name }}/${{ parameters.git_repo_name }}
-        comment: "${{ parameters.app_name }} が開発環境で受信するトピック。${{ parameters.kafka_topic_custom_comment }}"
 
     # Coding Agent が、リポジトリの specs/ の仕様を満たす実装を書き、PR を作ってマージする (最初の実装のみ)。
     # この画面の「作成」が承認になる (agent_confirm が true のときだけ実行される)。
     # namespace / パイプラインの作成より前に置くので、最初のパイプライン実行は、実装後のコードをビルドする。
+    - id: request-topic-send
+      name: Kafkaトピック作成依頼 (送信)
+      action: kafka:topic:request
+      if: ${{ parameters.implement_with_agent and parameters.spec.send_topic and parameters.spec.send_topic_new }}
+      input:
+        topicName: ${{ parameters.spec.send_topic }}
+        site: ${{ "Aサイト" if parameters.system_name == "a-cluster" else ("Bサイト" if parameters.system_name == "b-cluster" else "Cサイト") }}
+        repoSlug: ${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}
+        comment: ${{ parameters.app_name }} が送信するトピック (ウィザードで新規に入力)
+
     - id: implement
       name: Coding Agent による機能の実装
       action: ai:coding:implement
       if: ${{ parameters.implement_with_agent }}
       input:
         specName: ${{ parameters.spec_name }}
-        repoSlug: ${{ parameters.git_owner_name }}/${{ parameters.git_repo_name }}
+        repoSlug: ${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}
         instruction: ${{ parameters.spec.agent_instruction }}
         initialCreation: true
         confirm: ${{ parameters.agent_confirm }}
@@ -405,7 +372,7 @@ spec:
               - name: fetch-repository
                 params:
                   - name: url
-                    value: "https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_repo_name }}"
+                    value: "https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}"
                   - name: subdirectory
                     value: ''
                   - name: deleteExisting
@@ -763,7 +730,7 @@ spec:
       name: カタログ登録
       action: catalog:register
       input:
-        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_repo_name }}/blob/main
+        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}/blob/main
         catalogInfoPath: /catalog-info.yaml
         optional: true
 
@@ -771,7 +738,7 @@ spec:
       name: API カタログ登録
       action: catalog:register
       input:
-        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_repo_name }}/blob/main
+        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}/blob/main
         catalogInfoPath: /apis.yaml
         optional: true
 
@@ -779,7 +746,7 @@ spec:
       name: Resource カタログ登録
       action: catalog:register
       input:
-        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_repo_name }}/blob/main
+        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}/blob/main
         catalogInfoPath: /resources.yaml
         optional: true
 
@@ -787,7 +754,7 @@ spec:
       name: Kafka API カタログ登録
       action: catalog:register
       input:
-        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_repo_name }}/blob/main
+        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}/blob/main
         catalogInfoPath: /kafka-apis.yaml
         optional: true
 
@@ -834,19 +801,18 @@ spec:
 
   output:
     text:
-      - title: Kafkaトピック作成依頼の結果
+      - title: 送信トピックの作成依頼の結果
         content: |
-          ${{ steps['request-topic-orders-in-prod'].output.reply }}
-          ${{ steps['request-topic-orders-in-dev'].output.reply }}
+          ${{ steps['request-topic-send'].output.reply if steps['request-topic-send'] else "(新規の送信トピックはありません)" }}
     links:
       - title: カタログエントリ (Overview / Docs / CI)
         icon: catalog
         entityRef: ${{ steps['register'].output.entityRef }}
       - title: ソースコード (GitHub)
         icon: github
-        url: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_repo_name }}
+        url: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}
       - title: README
         icon: docs
-        url: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_repo_name }}/blob/main/README.md
+        url: https://github.com/${{ parameters.git_owner_name }}/${{ parameters.git_owner_name }}-${{ parameters.app_name }}/blob/main/README.md
       - title: テストレポート
         url: http://${{ parameters.app_name }}-test-report-${{ parameters.tektonNamespace }}.apps.${{ parameters.clusterDomain }}/

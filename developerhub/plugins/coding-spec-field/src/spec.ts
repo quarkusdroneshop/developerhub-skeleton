@@ -12,9 +12,18 @@ export type CodingSpec = {
   invalid_input_handling?: string;
   amount_representation?: string;
   agent_instruction?: string;
+  /** 受信トピック (カタログから選ぶ。実在のトピック名) */
+  receive_topics?: string[];
+  /** 送信トピック。選ぶか、入力する */
+  send_topic?: string;
+  /** 送信トピックが、カタログに無い新規のものか (入力欄が決める。作成の要否に使う) */
+  send_topic_new?: boolean;
 };
 
-export const REQUIRED: Array<{ key: keyof CodingSpec; label: string }> = [
+/** 文字列の入力欄 (トピックの配列・真偽値を除く)。 */
+export type TextKey = Exclude<keyof CodingSpec, 'receive_topics' | 'send_topic_new'>;
+
+export const REQUIRED: Array<{ key: TextKey; label: string }> = [
   { key: 'functional_requirement', label: '何を作るか' },
   { key: 'precondition', label: '前提条件' },
   { key: 'postcondition', label: '事後条件' },
@@ -65,10 +74,25 @@ export function warnings(v: CodingSpec): string[] {
       'null・欠損の扱いが未入力です。書かないと、実装とテストで扱いが食い違うことがあります。',
     );
   }
+  if (!(v.receive_topics ?? []).length && !filled(v.send_topic)) {
+    w.push('受信・送信トピックが未選択です。メッセージを受け取る、または送る機能なら、選んでください。');
+  }
+  const bad = sendTopicError(v.send_topic);
+  if (bad) w.push(bad);
   return w;
 }
 
 const q = (s?: string) => JSON.stringify((s ?? '').trim());
+
+function kafkaPreview(v: CodingSpec): string[] {
+  const rx = v.receive_topics ?? [];
+  const tx = filled(v.send_topic);
+  if (!rx.length && !tx) return [];
+  const out = ['kafka:'];
+  if (rx.length) out.push('  consumes:', ...rx.map(t => `    - topic: ${q(t)}`));
+  if (tx) out.push('  produces:', `    - topic: ${q(v.send_topic)}`, `      create: ${v.send_topic_new ? 'true' : 'false'}`);
+  return out;
+}
 
 /** できあがる仕様 (specs/<名前>.yaml) のプレビュー。 */
 export function buildPreview(v: CodingSpec, feature: string): string {
@@ -90,6 +114,7 @@ export function buildPreview(v: CodingSpec, feature: string): string {
     '  - id: POST-1',
     `    text: ${val(v.postcondition)}`,
     ...(inv.length ? ['invariants:', ...inv] : ['invariants: []']),
+    ...kafkaPreview(v),
     'acceptance_examples:',
     `  - given: ${val(v.example_given)}`,
     `    when: ${val(v.example_when)}`,
@@ -97,4 +122,68 @@ export function buildPreview(v: CodingSpec, feature: string): string {
     'open_questions: []',
   ];
   return lines.join('\n');
+}
+
+/** 必須の欄が空なら、エラーを足す (旧方式と新方式の入力欄で共通)。 */
+export function codingSpecValidation(
+  value: CodingSpec | undefined,
+  validation: { addError: (message: string) => void },
+): void {
+  const missing = missingRequired(value ?? {});
+  if (missing.length > 0) {
+    validation.addError(`未入力の項目があります: ${missing.join('、')}`);
+  }
+  const bad = sendTopicError(value?.send_topic);
+  if (bad) validation.addError(bad);
+}
+
+// ---------------- Kafka トピック (受信・送信) ----------------
+export type TopicChoice = { topic: string; entity: string; description?: string; system?: string };
+type TopicEntity = {
+  metadata: { name: string; description?: string; annotations?: Record<string, string> };
+  spec?: { system?: string };
+};
+
+/** Kafka のトピック名として許す形 (小文字英数字、ドット、ハイフン、アンダースコア)。 */
+export const TOPIC_NAME = /^[a-z0-9][a-z0-9._-]*$/;
+
+/** カタログのエンティティから、実在のトピック名を取り出す。OpenMetadata の URL (…:9094.orders-in) の末尾、無ければ shop-<サイト>- を除いた名前。 */
+export function topicNameOf(e: TopicEntity): string {
+  const url = e.metadata.annotations?.['openmetadata/explore-url'];
+  if (url) {
+    try {
+      const last = decodeURIComponent(url.split('/').pop() ?? '');
+      const i = last.indexOf(':');
+      const tail = i >= 0 ? last.slice(last.indexOf('.', i) + 1) : '';
+      if (tail) return tail;
+    } catch {
+      // URL が壊れていれば、名前から決める
+    }
+  }
+  return e.metadata.name.replace(/^shop-[a-z]+-/, '');
+}
+
+/** カタログのトピックを、選択肢にする。クラスタタイプ (a-cluster など) が分かれば、その系のものだけ。重複は除く。 */
+export function topicChoices(entities: TopicEntity[], system?: string): TopicChoice[] {
+  const seen = new Set<string>();
+  const out: TopicChoice[] = [];
+  for (const e of entities) {
+    if (system && e.spec?.system && e.spec.system !== system) continue;
+    const topic = topicNameOf(e);
+    if (seen.has(topic)) continue;
+    seen.add(topic);
+    out.push({ topic, entity: e.metadata.name, description: e.metadata.description, system: e.spec?.system });
+  }
+  return out.sort((a, b) => a.topic.localeCompare(b.topic));
+}
+
+export const isNewTopic = (name: string, choices: TopicChoice[]) =>
+  filled(name) && !choices.some(c => c.topic === name.trim());
+
+/** 送信トピックの入力の誤り (無ければ undefined)。 */
+export function sendTopicError(name?: string): string | undefined {
+  if (!filled(name)) return undefined;
+  return TOPIC_NAME.test(name!.trim())
+    ? undefined
+    : 'トピック名は、小文字の英数字と、ドット・ハイフン・アンダースコアだけが使えます (例: orders-up)';
 }

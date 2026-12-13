@@ -5,12 +5,17 @@ import {
   CodingSpec,
   EXAMPLE,
   REQUIRED,
+  TextKey,
   VIOLATION_CHOICES,
   buildPreview,
+  isNewTopic,
+  sendTopicError,
+  topicChoices,
   missingRequired,
   progress,
   warnings,
 } from '../../spec';
+import { useTopicEntities } from './useTopicEntities';
 
 const useStyles = makeStyles(theme => ({
   root: {
@@ -89,7 +94,9 @@ const useStyles = makeStyles(theme => ({
     whiteSpace: 'pre-wrap',
     wordBreak: 'break-word',
   },
-  select: { width: '100%', padding: theme.spacing(1), background: theme.palette.background.paper, color: theme.palette.text.primary, border: `1px solid ${theme.palette.divider}`, borderRadius: 4 },
+  inputRoot: { padding: 0, fontSize: 14, lineHeight: 1.5 },
+  input: { padding: theme.spacing(1, 1.5), boxSizing: 'border-box' },
+  select: { width: '100%', padding: theme.spacing(1, 1.5), background: theme.palette.background.paper, color: theme.palette.text.primary, border: `1px solid ${theme.palette.divider}`, borderRadius: 4 },
 }));
 
 const CUSTOM = '__custom__';
@@ -102,9 +109,14 @@ export const CodingSpecFieldComponent = (
   const c = useStyles();
   const v: CodingSpec = formData ?? {};
   const [touched, setTouched] = useState(false);
-  const set = (key: keyof CodingSpec) => (e: { target: { value: string } }) =>
+  const set = (key: TextKey) => (e: { target: { value: string } }) =>
     onChange({ ...v, [key]: e.target.value });
 
+  const system = (formContext?.formData as { system_name?: string } | undefined)?.system_name;
+  const topics = useTopicEntities();
+  const choices = topicChoices(topics.entities, system);
+  const rx = v.receive_topics ?? [];
+  const sendErr = sendTopicError(v.send_topic);
   const feature =
     (formContext?.formData as { spec_name?: string } | undefined)?.spec_name ?? '';
   const missing = missingRequired(v);
@@ -112,7 +124,7 @@ export const CodingSpecFieldComponent = (
   const isCustomViolation = !!v.on_violation && !VIOLATION_CHOICES.includes(v.on_violation);
   const [customMode, setCustomMode] = useState(isCustomViolation);
 
-  const field = (key: keyof CodingSpec, placeholder: string, rows = 3, extra?: object) => {
+  const field = (key: TextKey, placeholder: string, rows = 3, extra?: object) => {
     const required = REQUIRED.some(r => r.key === key);
     const empty = required && touched && !(v[key] ?? '').trim();
     return (
@@ -129,6 +141,7 @@ export const CodingSpecFieldComponent = (
         error={empty}
         helperText={empty ? '入力してください' : undefined}
         inputProps={{ 'aria-label': key }}
+        InputProps={{ classes: { root: c.inputRoot, input: c.input } }}
         {...extra}
       />
     );
@@ -187,6 +200,7 @@ export const CodingSpecFieldComponent = (
               {customMode && (
                 <div style={{ marginTop: 6 }}>
                   <TextField fullWidth variant="outlined" size="small" placeholder="例) 保留にして、あとで再処理する"
+                    InputProps={{ classes: { root: c.inputRoot, input: c.input } }}
                     value={v.on_violation ?? ''} onChange={set('on_violation')} />
                 </div>
               )}
@@ -204,6 +218,81 @@ export const CodingSpecFieldComponent = (
         <div className={c.card}>
           <div className={c.head}>
             <span className={c.num}>3</span>
+            <Typography variant="subtitle2">Kafka トピック</Typography>
+            <span className={c.hint}>受信は、登録済みから選び、送信は、選ぶか、入力します</span>
+          </div>
+          {topics.error && (
+            <div className={c.warn}>カタログからトピックを取得できません。送信トピックは、入力だけできます。</div>
+          )}
+          <div className={c.pair}>
+            <div className={c.sub}>
+              <div className={c.label}>受信トピック <span className={c.hint}>登録済みから選びます (複数可)</span></div>
+              <select
+                className={c.select}
+                aria-label="receive_topic_add"
+                value=""
+                onChange={e => e.target.value && onChange({ ...v, receive_topics: [...rx, e.target.value] })}
+              >
+                <option value="">{topics.loading ? '読み込み中…' : '受信トピックを選ぶ…'}</option>
+                {choices.filter(x => !rx.includes(x.topic)).map(x => (
+                  <option key={x.topic} value={x.topic}>
+                    {x.topic}{x.description ? ` — ${x.description}` : ''}
+                  </option>
+                ))}
+              </select>
+              <div className={c.chips} style={{ marginTop: 8 }}>
+                {rx.length === 0 && <span className={c.hint}>未選択</span>}
+                {rx.map(t => (
+                  <span key={t} className={`${c.chip} ${c.chipOk}`}>
+                    {t}{' '}
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`remove ${t}`}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => onChange({ ...v, receive_topics: rx.filter(x => x !== t) })}
+                      onKeyDown={e => e.key === 'Enter' && onChange({ ...v, receive_topics: rx.filter(x => x !== t) })}
+                    >
+                      ✕
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div className={c.arrow} aria-hidden="true">→</div>
+            <div className={c.sub}>
+              <div className={c.label}>送信トピック <span className={c.hint}>選ぶか、新しい名前を入力します</span></div>
+              <TextField
+                fullWidth
+                variant="outlined"
+                size="small"
+                placeholder="例) orders-up"
+                value={v.send_topic ?? ''}
+                onChange={e => onChange({ ...v, send_topic: e.target.value, send_topic_new: isNewTopic(e.target.value, choices) })}
+                error={!!sendErr}
+                helperText={
+                  sendErr ??
+                  (v.send_topic && v.send_topic.trim()
+                    ? isNewTopic(v.send_topic, choices)
+                      ? '新しいトピックとして作成します'
+                      : '登録済みのトピックを使います'
+                    : '空欄なら、送信はしません')
+                }
+                InputProps={{ classes: { root: c.inputRoot, input: c.input } }}
+                inputProps={{ 'aria-label': 'send_topic', list: 'coding-spec-send-topics' }}
+              />
+              <datalist id="coding-spec-send-topics">
+                {choices.map(x => (
+                  <option key={x.topic} value={x.topic}>{x.description ?? ''}</option>
+                ))}
+              </datalist>
+            </div>
+          </div>
+        </div>
+
+        <div className={c.card}>
+          <div className={c.head}>
+            <span className={c.num}>4</span>
             <Typography variant="subtitle2">具体例を 1 つ</Typography>
             <span className={c.hint}>そのままテストになります</span>
           </div>
@@ -227,7 +316,7 @@ export const CodingSpecFieldComponent = (
 
         <div className={`${c.card} ${c.dashed}`}>
           <div className={c.head}>
-            <span className={`${c.num} ${c.numOptional}`}>4</span>
+            <span className={`${c.num} ${c.numOptional}`}>5</span>
             <Typography variant="subtitle2">補足 (任意。書くと、実装が安定します)</Typography>
           </div>
           <div className={c.label}>null・欠損・不正な入力のときは</div>

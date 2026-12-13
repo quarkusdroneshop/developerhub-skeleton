@@ -2,6 +2,10 @@ import {
   EXAMPLE,
   VIOLATION_CHOICES,
   buildPreview,
+  isNewTopic,
+  sendTopicError,
+  topicChoices,
+  topicNameOf,
   missingRequired,
   progress,
   warnings,
@@ -23,9 +27,10 @@ describe('coding spec', () => {
   });
 
   it('warns about null handling even when the spec is complete', () => {
-    expect(warnings(EXAMPLE)).toHaveLength(1);
-    expect(warnings(EXAMPLE)[0]).toContain('null');
-    expect(warnings({ ...EXAMPLE, invalid_input_handling: 'null は付与なし' })).toEqual([]);
+    const done = { ...EXAMPLE, send_topic: 'orders-up' };   // トピックは選択済みとする
+    expect(warnings(done)).toHaveLength(1);
+    expect(warnings(done)[0]).toContain('null');
+    expect(warnings({ ...done, invalid_input_handling: 'null は付与なし' })).toEqual([]);
   });
 
   it('warns about blanks first for an empty spec', () => {
@@ -51,3 +56,42 @@ describe('coding spec', () => {
     expect(buildPreview(EXAMPLE, 'f')).toContain(`on_violation: ${JSON.stringify(VIOLATION_CHOICES[0])}`);
   });
 });
+
+describe('kafka topics', () => {
+  const e = (name: string, system: string, url?: string) => ({
+    metadata: { name, annotations: (url ? { 'openmetadata/explore-url': url } : {}) as Record<string, string> },
+    spec: { system },
+  });
+  it('takes the real topic name from the OpenMetadata url, else from the entity name', () => {
+    expect(topicNameOf(e('shop-asite-orders-in', 'a-cluster', 'http://om/topic/external-shop-cluster-kafka-asite%3A9094.orders-in'))).toBe('orders-in');
+    expect(topicNameOf(e('shop-bsite-orders-up', 'b-cluster'))).toBe('orders-up');
+  });
+  it('filters by cluster type, removes duplicates and sorts', () => {
+    const all = [e('shop-bsite-orders-up', 'b-cluster'), e('shop-asite-orders-up', 'a-cluster'), e('shop-asite-orders-in', 'a-cluster')];
+    expect(topicChoices(all, 'a-cluster').map(c => c.topic)).toEqual(['orders-in', 'orders-up']);
+    expect(topicChoices(all).map(c => c.topic)).toEqual(['orders-in', 'orders-up']);   // 系が不明なら、全部 (重複は除く)
+  });
+  it('decides whether a typed name is new', () => {
+    const ch = topicChoices([e('shop-asite-orders-in', 'a-cluster')], 'a-cluster');
+    expect(isNewTopic('orders-in', ch)).toBe(false);
+    expect(isNewTopic(' orders-in ', ch)).toBe(false);
+    expect(isNewTopic('reward-events', ch)).toBe(true);
+    expect(isNewTopic('  ', ch)).toBe(false);
+  });
+  it('validates topic names', () => {
+    expect(sendTopicError('orders-up')).toBeUndefined();
+    expect(sendTopicError('shop-asite.orders_up')).toBeUndefined();
+    expect(sendTopicError('Bad Name')).toBeDefined();
+    expect(sendTopicError('')).toBeUndefined();
+  });
+  it('writes a kafka section only when topics are chosen', () => {
+    expect(buildPreview(EXAMPLE, 'x')).not.toContain('kafka:');
+    const p = buildPreview({ ...EXAMPLE, receive_topics: ['orders-in'], send_topic: 'orders-up', send_topic_new: true }, 'x');
+    expect(p).toContain('kafka:\n  consumes:\n    - topic: "orders-in"\n  produces:\n    - topic: "orders-up"\n      create: true');
+  });
+  it('warns when no topic is chosen', () => {
+    expect(warnings(EXAMPLE).some(w => w.includes('トピック'))).toBe(true);
+    expect(warnings({ ...EXAMPLE, invalid_input_handling: 'x', send_topic: 'orders-up' })).toEqual([]);
+  });
+});
+

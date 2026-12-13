@@ -49,6 +49,7 @@ COPY plugins/test-report/dist-dynamic /opt/app-root/src/dynamic-plugins/dist/int
 COPY plugins/data-catalog/dist-dynamic /opt/app-root/src/dynamic-plugins/dist/internal-plugin-data-catalog
 COPY plugins/menu-links/dist-dynamic /opt/app-root/src/dynamic-plugins/dist/internal-plugin-menu-links
 COPY plugins/kafka-topic-request-scaffolder-actions/dist-dynamic /opt/app-root/src/dynamic-plugins/dist/internal-plugin-kafka-topic-request-scaffolder-actions
+COPY plugins/coding-spec-field/dist-dynamic /opt/app-root/src/dynamic-plugins/dist/internal-plugin-coding-spec-field
 
 RUN ls /opt/backstage/node_modules/@backstage/backend-defaults/package.json \
  && echo "=== @backstage/backend-defaults OK ===" \

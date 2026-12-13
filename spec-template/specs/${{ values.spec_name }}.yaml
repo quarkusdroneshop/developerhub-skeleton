@@ -30,6 +30,22 @@ invariants:
 invariants: []
 {% endif %}
 
+# 受信・送信する Kafka トピック。選んだときだけ出力する。create: true は、このウィザードが新規に作るトピック。
+{% if (values.receive_topics and values.receive_topics | length) or values.send_topic %}
+kafka:
+{% if values.receive_topics and values.receive_topics | length %}
+  consumes:
+{% for t in values.receive_topics %}
+    - topic: ${{ t | dump }}
+{% endfor %}
+{% endif %}
+{% if values.send_topic %}
+  produces:
+    - topic: ${{ values.send_topic | dump }}
+      create: ${{ "true" if values.send_topic_new else "false" }}
+{% endif %}
+{% endif %}
+
 acceptance_examples:
   - given: ${{ values.example_given | dump }}
     when: ${{ values.example_when | dump }}

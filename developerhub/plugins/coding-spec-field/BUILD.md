@@ -25,18 +25,16 @@ export PATH=<node24 の bin>:$PATH
 ```
 
 ## 配備 (RHDH 2.1)
-他の内部プラグインと同じ流れ (`quarkusdroneshop-ansible/script/developer-hub.sh update-plugin-21`)。
-このプラグインは、まだ、そのスクリプトの対象に入っていない。次を足す必要がある (ansible リポジトリ)。
+`quarkusdroneshop-ansible/script/developer-hub.sh update-plugin-21` で配備する。このプラグインは、次のファイルに、登録済み。
+- `script/developer-hub.sh`: ビルドと integrity 更新の対象 (`plugins=` の一覧)
+- `openshift/plugin-server.yaml`: tgz の作成
+- `openshift/dynamic-plugins-rhdh-2.1.yaml`: 配信元の登録 (integrity は、スクリプトが計算して書き換える)
+- `developerhub/dockerfile-rhdh-2.1`: イメージへの組み込み (`COPY .../dist-dynamic`)
 
-1. `update-plugin-21` のビルド対象と integrity の更新に、`coding-spec-field` を足す (`plugins="test-report data-catalog ..."` の一覧と、各プラグインのビルド・integrity の記述)。
-2. `openshift/dynamic-plugins-rhdh-2.1.yaml` に、`internal-plugin-coding-spec-field-dynamic-0.1.0.tgz` を足す (`enabled: true` と integrity)。
-3. `openshift/app-config-rhdh-2.1.yaml` の `dynamicPlugins.frontend` に、次を足す。
-   ```yaml
-   internal.plugin-coding-spec-field:
-     scaffolderFieldExtensions:
-       - importName: CodingSpecField
-   ```
-   (2.1 の ConfigMap は `*-2.1.yaml`。無印の yaml は 1.10 用で、適用するとログインできなくなる。)
+入力欄は、新フロントエンド (NFS) 用に、`src/alpha.tsx` の `FormFieldBlueprint` で登録する。`app-config` の `scaffolderFieldExtensions` は、不要。
+
+**事前に要ること: `yarn.lock` の更新。** 新しいワークスペースが `yarn.lock` に無く、スクリプトの `yarn install --immutable` が失敗する。
+`yarn install` (ネットワークが要る) で `yarn.lock` を更新し、コミットしてから実行する。
 
 ## 順序の注意 (重要)
 - **プラグインを先に配備する。** テンプレート (`template.yaml`) は `ui:field: CodingSpecField` を使う。
