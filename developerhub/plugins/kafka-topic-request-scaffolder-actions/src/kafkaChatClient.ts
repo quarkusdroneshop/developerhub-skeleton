@@ -277,3 +277,18 @@ export function extractPullRequestUrl(text: string): string | undefined {
   );
   return m?.[0];
 }
+
+/**
+ * 応答の文章から PR の URL を取り出す。無ければ、実装は終わっていないので、応答の先頭を添えて失敗にする
+ * (ファイルが見つからない等の文章で終わったときに、成功として扱わない)。
+ */
+export function requirePullRequestUrl(text: string): string {
+  const url = extractPullRequestUrl(text);
+  if (!url) {
+    const head = text.replace(/\s+/g, ' ').trim().slice(0, 300);
+    throw new Error(
+      `Coding Agent は PR を作成しませんでした。応答: ${head || '(空)'}`,
+    );
+  }
+  return url;
+}

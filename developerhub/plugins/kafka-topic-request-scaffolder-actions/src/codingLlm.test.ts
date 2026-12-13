@@ -1,4 +1,5 @@
 import { waitForCodingLlm } from './codingLlm';
+import { requirePullRequestUrl } from './kafkaChatClient';
 
 const resp = (body: object, ok = true, status = 200) =>
   ({ ok, status, json: async () => body }) as unknown as Response;
@@ -104,5 +105,19 @@ describe('waitForCodingLlm', () => {
     const fetchFn = jest.fn(async () => ({ ok: true, json: async () => ({ state: 'ready', message: 'ok' }) }));
     await waitForCodingLlm('https://orch.example', undefined, { fetchFn: fetchFn as any, log: m => logs.push(m) });
     expect(logs.join('\n')).toContain('Qwen4 の状態: ready');
+  });
+});
+
+describe('requirePullRequestUrl', () => {
+  it('PR の URL を返す', () => {
+    expect(
+      requirePullRequestUrl('PR を作成しました: https://github.com/o/r/pull/3'),
+    ).toBe('https://github.com/o/r/pull/3');
+  });
+
+  it('PR が無ければ、応答の先頭を添えて失敗にする', () => {
+    expect(() =>
+      requirePullRequestUrl('指定されたファイルが見つからないようです。'),
+    ).toThrow(/PR を作成しませんでした.*見つからない/);
   });
 });

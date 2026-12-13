@@ -4,7 +4,7 @@ import {
   approveTask,
   buildCodingMessage,
   createServiceAuth,
-  extractPullRequestUrl,
+  requirePullRequestUrl,
   sendChatMessage,
 } from '../kafkaChatClient';
 import { waitForCodingLlm } from '../codingLlm';
@@ -114,12 +114,9 @@ export function createCodingImplementAction(config: Config) {
         pending = approved.requires_approval === true;
       }
 
-      const pullRequestUrl = extractPullRequestUrl(reply);
       ctx.logger.info(reply);
       ctx.output('reply', reply);
-      if (pullRequestUrl) {
-        ctx.output('pullRequestUrl', pullRequestUrl);
-      }
+      ctx.output('pullRequestUrl', requirePullRequestUrl(reply));
     },
   });
 }
