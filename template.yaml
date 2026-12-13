@@ -265,16 +265,6 @@ spec:
     # Coding Agent が、リポジトリの specs/ の仕様を満たす実装を書き、PR を作ってマージする (最初の実装のみ)。
     # この画面の「作成」が承認になる (agent_confirm が true のときだけ実行される)。
     # namespace / パイプラインの作成より前に置くので、最初のパイプライン実行は、実装後のコードをビルドする。
-    - id: request-topic-send
-      name: Kafkaトピック作成依頼 (送信)
-      action: kafka:topic:request
-      if: ${{ parameters.implement_with_agent and parameters.spec.send_topic and parameters.spec.send_topic_new }}
-      input:
-        topicName: ${{ parameters.spec.send_topic }}
-        site: ${{ "Aサイト" if parameters.system_name == "a-cluster" else ("Bサイト" if parameters.system_name == "b-cluster" else "Cサイト") }}
-        repoSlug: ${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}
-        comment: ${{ parameters.app_name }} が送信するトピック (ウィザードで新規に入力)
-
     - id: implement
       name: Coding Agent による機能の実装
       action: ai:coding:implement
@@ -812,10 +802,6 @@ spec:
                   claimName: quarkusdroneshop-${{ parameters.app_name }}-shared-workspace-pvc
 
   output:
-    text:
-      - title: 送信トピックの作成依頼の結果
-        content: |
-          ${{ steps['request-topic-send'].output.reply if steps['request-topic-send'] else "(新規の送信トピックはありません)" }}
     links:
       - title: カタログエントリ (Overview / Docs / CI)
         icon: catalog
