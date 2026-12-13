@@ -69,10 +69,22 @@ describe('kafka topics', () => {
     expect(topicNameOf(e('shop-asite-orders-in', 'a-cluster', 'http://om/topic/external-shop-cluster-kafka-asite%3A9094.orders-in'))).toBe('orders-in');
     expect(topicNameOf(e('shop-bsite-orders-up', 'b-cluster'))).toBe('orders-up');
   });
-  it('filters by cluster type, removes duplicates and sorts', () => {
-    const all = [e('shop-bsite-orders-up', 'b-cluster'), e('shop-asite-orders-up', 'a-cluster'), e('shop-asite-orders-in', 'a-cluster')];
-    expect(topicChoices(all, 'a-cluster').map(c => c.topic)).toEqual(['orders-in', 'orders-up']);
-    expect(topicChoices(all).map(c => c.topic)).toEqual(['orders-in', 'orders-up']);   // 系が不明なら、全部 (重複は除く)
+  it('names other clusters\' topics as replicated (shop-<site>.<topic>) and lists the own cluster first', () => {
+    const all = [
+      e('shop-asite-orders-in', 'a-cluster', 'http://om/topic/external-shop-cluster-kafka-asite%3A9094.orders-in'),
+      e('shop-bsite-orders-up', 'b-cluster'),
+      e('shop-asite-orders-up', 'a-cluster'),
+    ];
+    const b = topicChoices(all, 'b-cluster');
+    expect(b.map(c => c.topic)).toEqual(['orders-up', 'shop-asite.orders-in', 'shop-asite.orders-up']);
+    expect(b.map(c => !!c.remote)).toEqual([false, true, true]);
+    expect(b[1].site).toBe('A');
+    const a = topicChoices(all, 'a-cluster');
+    expect(a.map(c => c.topic)).toEqual(['orders-in', 'orders-up', 'shop-bsite.orders-up']);
+  });
+  it('uses real names for everything when the cluster type is unknown, without duplicates', () => {
+    const all = [e('shop-bsite-orders-up', 'b-cluster'), e('shop-asite-orders-up', 'a-cluster')];
+    expect(topicChoices(all).map(c => c.topic)).toEqual(['orders-up']);
   });
   it('decides whether a typed name is new', () => {
     const ch = topicChoices([e('shop-asite-orders-in', 'a-cluster')], 'a-cluster');

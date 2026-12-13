@@ -170,7 +170,16 @@ export function codingSpecValidation(
 }
 
 // ---------------- Kafka トピック (受信・送信) ----------------
-export type TopicChoice = { topic: string; entity: string; description?: string; system?: string };
+export type TopicChoice = {
+  topic: string;
+  entity: string;
+  description?: string;
+  system?: string;
+  /** 他のクラスタのトピック (このクラスタには、`shop-<サイト>.<トピック>` の名前で複製されている) */
+  remote?: boolean;
+  /** 元のサイト (A / B / C)。remote のときの表示用 */
+  site?: string;
+};
 type TopicEntity = {
   metadata: { name: string; description?: string; annotations?: Record<string, string> };
   spec?: { system?: string };
@@ -195,18 +204,36 @@ export function topicNameOf(e: TopicEntity): string {
   return e.metadata.name.replace(/^shop-[a-z]+-/, '');
 }
 
-/** カタログのトピックを、選択肢にする。クラスタタイプ (a-cluster など) が分かれば、その系のものだけ。重複は除く。 */
+/** エンティティ名 `shop-asite-orders-in` から、複製の名前の接頭辞 `shop-asite` を取り出す。 */
+const aliasOf = (name: string): string | undefined => /^(shop-[a-z]+)-/.exec(name)?.[1];
+const siteOf = (system?: string): string | undefined => system?.charAt(0).toUpperCase();
+
+/**
+ * カタログのトピックを、選択肢にする。
+ * - 選んだクラスタ (system) のトピックは、実在の名前 (orders-up)。
+ * - 他のクラスタのトピックは、このクラスタに複製された名前 `shop-asite.orders-in` (MirrorMaker 2 の `<元のサイト>.<トピック>`)。
+ * クラスタが不明なら、全て実在の名前にする。重複は除き、このクラスタのものを先に並べる。
+ */
 export function topicChoices(entities: TopicEntity[], system?: string): TopicChoice[] {
   const seen = new Set<string>();
   const out: TopicChoice[] = [];
   for (const e of entities) {
-    if (system && e.spec?.system && e.spec.system !== system) continue;
-    const topic = topicNameOf(e);
+    const remote = !!system && !!e.spec?.system && e.spec.system !== system;
+    const real = topicNameOf(e);
+    const alias = aliasOf(e.metadata.name);
+    const topic = remote && alias ? `${alias}.${real}` : real;
     if (seen.has(topic)) continue;
     seen.add(topic);
-    out.push({ topic, entity: e.metadata.name, description: e.metadata.description, system: e.spec?.system });
+    out.push({
+      topic,
+      entity: e.metadata.name,
+      description: e.metadata.description,
+      system: e.spec?.system,
+      remote,
+      site: siteOf(e.spec?.system),
+    });
   }
-  return out.sort((a, b) => a.topic.localeCompare(b.topic));
+  return out.sort((a, b) => Number(!!a.remote) - Number(!!b.remote) || a.topic.localeCompare(b.topic));
 }
 
 export const isNewTopic = (name: string, choices: TopicChoice[]) =>

@@ -78,15 +78,14 @@ describe('CodingSpecFieldComponent', () => {
     expect(document.querySelector('pre')!.textContent).toContain('on_violation: "保留にする"');
   });
 
-  it('offers only the topics of the chosen cluster type, and adds a receive topic as a chip', () => {
+  it('offers own-cluster topics first and other clusters\' topics under their replicated names', () => {
     render(<Host />);
     const sel = screen.getByLabelText('receive_topic_add') as HTMLSelectElement;
     const options = Array.from(sel.options).map(o => o.value).filter(Boolean);
-    expect(options).toEqual(['orders-in', 'orders-up']);            // b-cluster の重複は出ない
-    fireEvent.change(sel, { target: { value: 'orders-in' } });
-    expect(document.querySelector('pre')!.textContent).toContain('consumes:\n    - topic: "orders-in"');
-    expect(Array.from((screen.getByLabelText('receive_topic_add') as HTMLSelectElement).options).map(o => o.value)).not.toContain('orders-in');
-    fireEvent.click(screen.getByLabelText('remove orders-in'));
+    expect(options).toEqual(['orders-in', 'orders-up', 'shop-bsite.orders-in']);   // a-cluster を選択中
+    fireEvent.change(sel, { target: { value: 'shop-bsite.orders-in' } });
+    expect(document.querySelector('pre')!.textContent).toContain('consumes:\n    - topic: "shop-bsite.orders-in"');
+    fireEvent.click(screen.getByLabelText('remove shop-bsite.orders-in'));
     expect(document.querySelector('pre')!.textContent).not.toContain('consumes:');
   });
 

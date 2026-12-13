@@ -117,6 +117,7 @@ export const CodingSpecFieldComponent = (
   const system = (formContext?.formData as { system_name?: string } | undefined)?.system_name;
   const topics = useTopicEntities();
   const choices = topicChoices(topics.entities, system);
+  const ownChoices = choices.filter(x => !x.remote);      // 送信先は、このクラスタのトピックだけ
   const rx = v.receive_topics ?? [];
   const sendErr = sendTopicError(v.send_topic);
   const reqRows = requirementRows(v);
@@ -267,11 +268,20 @@ export const CodingSpecFieldComponent = (
                 onChange={e => e.target.value && onChange({ ...v, receive_topics: [...rx, e.target.value] })}
               >
                 <option value="">{topics.loading ? '読み込み中…' : '受信トピックを選ぶ…'}</option>
-                {choices.filter(x => !rx.includes(x.topic)).map(x => (
-                  <option key={x.topic} value={x.topic}>
-                    {x.topic}{x.description ? ` — ${x.description}` : ''}
-                  </option>
-                ))}
+                <optgroup label="このクラスタのトピック">
+                  {ownChoices.filter(x => !rx.includes(x.topic)).map(x => (
+                    <option key={x.topic} value={x.topic}>
+                      {x.topic}{x.description ? ` — ${x.description}` : ''}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="他のクラスタから複製されたトピック">
+                  {choices.filter(x => x.remote && !rx.includes(x.topic)).map(x => (
+                    <option key={x.topic} value={x.topic}>
+                      {x.topic} — {x.site}サイトのトピック
+                    </option>
+                  ))}
+                </optgroup>
               </select>
               <div className={c.chips} style={{ marginTop: 8 }}>
                 {rx.length === 0 && <span className={c.hint}>未選択</span>}
@@ -301,12 +311,12 @@ export const CodingSpecFieldComponent = (
                 size="small"
                 placeholder="例) orders-up"
                 value={v.send_topic ?? ''}
-                onChange={e => onChange({ ...v, send_topic: e.target.value, send_topic_new: isNewTopic(e.target.value, choices) })}
+                onChange={e => onChange({ ...v, send_topic: e.target.value, send_topic_new: isNewTopic(e.target.value, ownChoices) })}
                 error={!!sendErr}
                 helperText={
                   sendErr ??
                   (v.send_topic && v.send_topic.trim()
-                    ? isNewTopic(v.send_topic, choices)
+                    ? isNewTopic(v.send_topic, ownChoices)
                       ? '新しいトピックとして作成します'
                       : '登録済みのトピックを使います'
                     : '空欄なら、送信はしません')
@@ -315,7 +325,7 @@ export const CodingSpecFieldComponent = (
                 inputProps={{ 'aria-label': 'send_topic', list: 'coding-spec-send-topics' }}
               />
               <datalist id="coding-spec-send-topics">
-                {choices.map(x => (
+                {ownChoices.map(x => (
                   <option key={x.topic} value={x.topic}>{x.description ?? ''}</option>
                 ))}
               </datalist>
