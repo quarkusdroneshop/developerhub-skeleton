@@ -106,12 +106,7 @@ spec:
           default: false
 
     - title: 機能の実装 (Coding Agent)
-      description: >-
-        チェックを入れると、AI Agent (Coding Agent) が、ここで入力した仕様を満たすコードを書き、
-        テストを通し、PR を作成してマージします (リポジトリ作成直後の最初の実装のため、自動でマージします)。
-        仕様に空欄や未決事項があると、Agent は実装せず、質問を返して止まります。
-        実装には、クラスタ内で動かす Qwen4 (GPU) を使います。入力した仕様とコードは、外部の AI サービスには送られません。
-        GPU ノードが停止しているときは、起動に 10〜40 分かかることがあります。
+      description: チェックを入れると、AI Agent (Coding Agent) が、ここで入力した仕様を満たすコードを書き、 テストを通し、PR を作成してマージします (リポジトリ作成直後の最初の実装のため、自動でマージします)。 仕様に空欄や未決事項があると、Agent は実装せず、質問を返して止まります。 実装には、クラスタ内で動かす Qwen4 (GPU) を使います。入力した仕様とコードは、外部の AI サービスには送られません。 GPU ノードが停止しているときは、起動に 10〜40 分かかることがあります。
       properties:
         implement_with_agent:
           type: boolean
@@ -120,11 +115,27 @@ spec:
       dependencies:
         implement_with_agent:
           oneOf:
-            - properties:
-                implement_with_agent:
-                  const: false
-            - required:
-                - spec_name
+          - properties:
+              implement_with_agent:
+                const: false
+          - required:
+            - spec_name
+            - spec
+            - agent_confirm
+            properties:
+              implement_with_agent:
+                const: true
+              spec_name:
+                type: string
+                title: 仕様の名前
+                description: 小文字英数字とハイフン。迷ったら、そのままで構いません (機能を特定する名前で、後から変えられます)
+                default: first-feature
+                pattern: ^[a-z0-9][a-z0-9-]{0,63}$
+              spec:
+                type: object
+                title: 機能の仕様
+                ui:field: CodingSpecField
+                required:
                 - functional_requirement
                 - precondition
                 - on_violation
@@ -132,85 +143,59 @@ spec:
                 - example_given
                 - example_when
                 - example_then
-                - agent_confirm
-              properties:
-                implement_with_agent:
-                  const: true
-                spec_name:
-                  type: string
-                  title: 仕様の名前
-                  description: 小文字英数字とハイフン。迷ったら、そのままで構いません (機能を特定する名前で、後から変えられます)
-                  default: first-feature
-                  pattern: "^[a-z0-9][a-z0-9-]{0,63}$"
-                functional_requirement:
-                  type: string
-                  title: 何を実現しますか (機能要件 FR-1)
-                  description: 1〜2 文で。誰が、いつ、何をするか
-                  ui:placeholder: 例) 注文の合計が 100 ドル以上のとき、会員にリワードポイント (合計の 10%) を付与する
-                  ui:widget: textarea
-                  maxLength: 500
-                precondition:
-                  type: string
-                  title: どんなときに処理しますか (前提条件 PRE-1)
-                  description: 処理を始めてよい状態
-                  ui:placeholder: 例) 注文の合計が 100 ドル以上で、会員 ID がある
-                  maxLength: 300
-                on_violation:
-                  type: string
-                  title: それ以外のときはどうしますか (前提条件を満たさないときの扱い)
-                  description: 迷ったら、そのままで構いません
-                  default: 何もせず正常終了する (冪等。エラーにしない)
-                  maxLength: 300
-                postcondition:
-                  type: string
-                  title: 処理のあとは、どうなっていますか (事後条件 POST-1)
-                  description: 処理後に必ず成り立つ状態。確かめられる形で書く
-                  ui:placeholder: 例) 付与したポイント (合計の 10%、小数は切り捨て) が、会員のポイントに 1 回だけ加算されている
-                  maxLength: 300
-                example_given:
-                  type: string
-                  title: "例 1/3: 最初の状態 (given)"
-                  ui:placeholder: 例) 会員 M1 の注文 O1。明細 2 件 (60.00 と 60.00)。両方とも完了済み
-                  maxLength: 300
-                example_when:
-                  type: string
-                  title: "例 2/3: 起きること (when)"
-                  ui:placeholder: 例) 2 件目の完了を受信する
-                  maxLength: 300
-                example_then:
-                  type: string
-                  title: "例 3/3: その結果 (then)"
-                  ui:placeholder: 例) O1 に 12 ポイントを付与し、付与の結果を 1 件出力する
-                  maxLength: 300
-                invalid_input_handling:
-                  type: string
-                  title: 入力が null・欠損・不正なときの扱い (任意。推奨)
-                  description: >-
-                    例 null の注文合計は付与なしにする、必須項目が欠けたイベントは捨てて記録だけ残す。
-                    また、前提条件を満たさない値が計算の部分に直接渡ったとき、判定をどちらが持つか (呼び出し側だけ / 計算側も 0 を返す) も書くと確実です。
-                    書かないと、実装とテストで、扱いが食い違うことがあります。
-                  ui:widget: textarea
-                  maxLength: 400
-                amount_representation:
-                  type: string
-                  title: 金額・数量の表現 (任意。金額を扱う場合は推奨)
-                  description: >-
-                    例 金額は BigDecimal、小数 2 桁 (120.00 と 120.0 は別の値になるため、桁数を決める)、比較は compareTo を使う。
-                  maxLength: 300
-                agent_instruction:
-                  type: string
-                  title: 追加の指示 (任意)
-                  ui:widget: textarea
-                  maxLength: 2000
-                agent_confirm:
-                  type: boolean
-                  title: コードの書き込みと PR の作成、マージを許可します
-                  description: >-
-                    この画面で「作成」を押すことが、Agent の操作 (clone、コード変更、コミット、push、
-                    PR の作成、最初の PR のマージ) の承認になります。
-                    実装は、クラスタ内の Qwen4 が行います。入力した仕様とリポジトリのコードは、外部の AI サービスには送られません。
-                    それでも、仕様やコードに、顧客データや認証情報を書かないでください (PR とリポジトリに残ります)。
-                  const: true
+                properties:
+                  functional_requirement:
+                    type: string
+                    title: 何を実現しますか (機能要件 FR-1)
+                    description: 1〜2 文で。誰が、いつ、何をするか
+                    maxLength: 500
+                  precondition:
+                    type: string
+                    title: どんなときに処理しますか (前提条件 PRE-1)
+                    description: 処理を始めてよい状態
+                    maxLength: 300
+                  on_violation:
+                    type: string
+                    title: それ以外のときはどうしますか (前提条件を満たさないときの扱い)
+                    description: 迷ったら、そのままで構いません
+                    default: 何もせず正常終了する (冪等。エラーにしない)
+                    maxLength: 300
+                  postcondition:
+                    type: string
+                    title: 処理のあとは、どうなっていますか (事後条件 POST-1)
+                    description: 処理後に必ず成り立つ状態。確かめられる形で書く
+                    maxLength: 300
+                  example_given:
+                    type: string
+                    title: '例 1/3: 最初の状態 (given)'
+                    maxLength: 300
+                  example_when:
+                    type: string
+                    title: '例 2/3: 起きること (when)'
+                    maxLength: 300
+                  example_then:
+                    type: string
+                    title: '例 3/3: その結果 (then)'
+                    maxLength: 300
+                  invalid_input_handling:
+                    type: string
+                    title: 入力が null・欠損・不正なときの扱い (任意。推奨)
+                    description: 例 null の注文合計は付与なしにする、必須項目が欠けたイベントは捨てて記録だけ残す。 また、前提条件を満たさない値が計算の部分に直接渡ったとき、判定をどちらが持つか (呼び出し側だけ / 計算側も 0 を返す) も書くと確実です。 書かないと、実装とテストで、扱いが食い違うことがあります。
+                    maxLength: 400
+                  amount_representation:
+                    type: string
+                    title: 金額・数量の表現 (任意。金額を扱う場合は推奨)
+                    description: 例 金額は BigDecimal、小数 2 桁 (120.00 と 120.0 は別の値になるため、桁数を決める)、比較は compareTo を使う。
+                    maxLength: 300
+                  agent_instruction:
+                    type: string
+                    title: 追加の指示 (任意)
+                    maxLength: 2000
+              agent_confirm:
+                type: boolean
+                title: コードの書き込みと PR の作成、マージを許可します
+                description: この画面で「作成」を押すことが、Agent の操作 (clone、コード変更、コミット、push、 PR の作成、最初の PR のマージ) の承認になります。 実装は、クラスタ内の Qwen4 が行います。入力した仕様とリポジトリのコードは、外部の AI サービスには送られません。 それでも、仕様やコードに、顧客データや認証情報を書かないでください (PR とリポジトリに残ります)。
+                const: true
 
     - title: Tekton情報
       required: [tektonNamespace, clusterDomain]
@@ -263,15 +248,15 @@ spec:
         values:
           spec_name: ${{ parameters.spec_name }}
           target_service: quarkusdroneshop-${{ parameters.app_name }}
-          functional_requirement: ${{ parameters.functional_requirement }}
-          precondition: ${{ parameters.precondition }}
-          on_violation: ${{ parameters.on_violation }}
-          postcondition: ${{ parameters.postcondition }}
-          example_given: ${{ parameters.example_given }}
-          example_when: ${{ parameters.example_when }}
-          example_then: ${{ parameters.example_then }}
-          invalid_input_handling: ${{ parameters.invalid_input_handling }}
-          amount_representation: ${{ parameters.amount_representation }}
+          functional_requirement: ${{ parameters.spec.functional_requirement }}
+          precondition: ${{ parameters.spec.precondition }}
+          on_violation: ${{ parameters.spec.on_violation }}
+          postcondition: ${{ parameters.spec.postcondition }}
+          example_given: ${{ parameters.spec.example_given }}
+          example_when: ${{ parameters.spec.example_when }}
+          example_then: ${{ parameters.spec.example_then }}
+          invalid_input_handling: ${{ parameters.spec.invalid_input_handling }}
+          amount_representation: ${{ parameters.spec.amount_representation }}
 
     - id: publish
       name: GitHubへPush
@@ -318,7 +303,7 @@ spec:
       input:
         specName: ${{ parameters.spec_name }}
         repoSlug: ${{ parameters.git_owner_name }}/${{ parameters.git_repo_name }}
-        instruction: ${{ parameters.agent_instruction }}
+        instruction: ${{ parameters.spec.agent_instruction }}
         initialCreation: true
         confirm: ${{ parameters.agent_confirm }}
 

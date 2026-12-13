@@ -1,0 +1,7 @@
+# dynamicPlugins.frontend に、以下を追記する (RHDH の ConfigMap: dynamic-plugins / app-config)
+#
+#        internal.plugin-coding-spec-field:
+#          scaffolderFieldExtensions:
+#            - importName: CodingSpecField
+#
+# dynamic-plugins.yaml の plugins にも、このパッケージを追加する (BUILD.md を参照)。
