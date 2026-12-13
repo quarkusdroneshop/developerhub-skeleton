@@ -1,3 +1,4 @@
+import { describeFetchError } from './kafkaChatClient';
 import type { AuthHeaders } from './kafkaChatClient';
 
 // Coding Agent の LLM (クラスタ内の Qwen4) が使える状態になるまで待つ。
@@ -29,13 +30,16 @@ async function call(
   url: string,
   authHeaders?: AuthHeaders,
 ): Promise<CodingLlmStatus> {
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(authHeaders ? await authHeaders() : {}),
+  };
   const res = await fetchFn(url, {
     method,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(authHeaders ? await authHeaders() : {}),
-    },
+    headers,
     ...(method === 'POST' ? { body: '{}' } : {}),
+  }).catch(e => {
+    throw describeFetchError(`Qwen4 の状態の確認 (${method})`, url, e);
   });
   if (!res.ok) {
     throw new Error(`Qwen4 の状態を取得できません: HTTP ${res.status} (${url})`);
@@ -60,7 +64,9 @@ export async function waitForCodingLlm(
     log = () => {},
   } = opts;
   const base = baseUrl.replace(/\/$/, '');
+  log('Qwen4 の状態を確認しています。');
   let st = await call(fetchFn, 'GET', `${base}/api/v1/llm/coding/status`, authHeaders);
+  log(`Qwen4 の状態: ${st.state}${st.message ? ` (${st.message})` : ''}`);
   if (st.state === 'ready') {
     return st;
   }

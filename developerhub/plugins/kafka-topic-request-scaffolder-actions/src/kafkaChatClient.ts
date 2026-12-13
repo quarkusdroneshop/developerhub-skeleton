@@ -45,6 +45,8 @@ export function createServiceAuth(cfg: OidcClientConfig): AuthHeaders {
           client_id: cfg.clientId,
           client_secret: cfg.clientSecret,
         }),
+      }).catch(e => {
+        throw describeFetchError('Keycloak からのトークンの取得', cfg.tokenUrl, e);
       });
       if (!res.ok) {
         throw new Error(`token request failed: ${res.status}`);
@@ -60,6 +62,20 @@ export function createServiceAuth(cfg: OidcClientConfig): AuthHeaders {
     }
     return { Authorization: `Bearer ${cached.token}` };
   };
+}
+
+/** fetch の失敗 (TypeError: fetch failed) は、原因が cause に入っている。通信先と原因を、メッセージに出す (認証情報は含めない)。 */
+export function describeFetchError(what: string, url: string, error: unknown): Error {
+  const cause = (error as { cause?: { code?: string; message?: string } } | undefined)?.cause;
+  const detail = [cause?.code, cause?.message].filter(Boolean).join(' ') || String((error as Error)?.message ?? error);
+  let where = url;
+  try {
+    const u = new URL(url);
+    where = `${u.origin}${u.pathname}`;
+  } catch {
+    /* そのまま */
+  }
+  return new Error(`${what}に失敗しました: ${where} (${detail})`);
 }
 
 function isNetworkError(error: unknown): boolean {
@@ -136,7 +152,9 @@ export async function sendChatMessage(
         isNetworkError(err) &&
         attempt < CHAT_REQUEST_MAX_RETRIES;
       if (!canRetry) {
-        throw err;
+        throw isNetworkError(err)
+          ? describeFetchError('Orchestrator へのチャット依頼', `${baseUrl}/api/v1/chat`, err)
+          : err;
       }
       onStatus?.(
         `ネットワークエラーが発生したため再試行します... (${attempt + 1}/${CHAT_REQUEST_MAX_RETRIES})`,
@@ -176,7 +194,9 @@ export async function approveTask(
     } catch (err) {
       const canRetry = isNetworkError(err) && attempt < CHAT_REQUEST_MAX_RETRIES;
       if (!canRetry) {
-        throw err;
+        throw isNetworkError(err)
+          ? describeFetchError('Orchestrator への承認の送信', `${baseUrl}/api/v1/approve`, err)
+          : err;
       }
       await sleep(CHAT_REQUEST_RETRY_DELAY_MS);
     }

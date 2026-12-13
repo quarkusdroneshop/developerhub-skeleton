@@ -89,4 +89,20 @@ describe('waitForCodingLlm', () => {
     });
     expect(seen[0].Authorization).toBe('Bearer x');
   });
+
+  it('puts the URL and the network cause into the error when fetch fails', async () => {
+    const fetchFn = jest.fn(async () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET', message: 'socket hang up' } });
+    });
+    await expect(
+      waitForCodingLlm('https://orch.example/', undefined, { fetchFn: fetchFn as any, sleepFn: async () => {} }),
+    ).rejects.toThrow(/https:\/\/orch\.example\/api\/v1\/llm\/coding\/status.*ECONNRESET socket hang up/);
+  });
+
+  it('logs the first status it reads', async () => {
+    const logs: string[] = [];
+    const fetchFn = jest.fn(async () => ({ ok: true, json: async () => ({ state: 'ready', message: 'ok' }) }));
+    await waitForCodingLlm('https://orch.example', undefined, { fetchFn: fetchFn as any, log: m => logs.push(m) });
+    expect(logs.join('\n')).toContain('Qwen4 の状態: ready');
+  });
 });
