@@ -1,5 +1,10 @@
 import { waitForCodingLlm } from './codingLlm';
-import { countRepeat, requirePullRequestUrl } from './kafkaChatClient';
+import {
+  countRepeat,
+  readWithIdleTimeout,
+  requirePullRequestUrl,
+  StreamInterruptedError,
+} from './kafkaChatClient';
 
 const resp = (body: object, ok = true, status = 200) =>
   ({ ok, status, json: async () => body }) as unknown as Response;
@@ -130,5 +135,27 @@ describe('countRepeat', () => {
     expect(r.count).toBe(2);
     r = countRepeat(r, 'エラー B');
     expect(r.count).toBe(1);
+  });
+});
+
+describe('readWithIdleTimeout', () => {
+  it('無通信が続くと、StreamInterruptedError になり、reader を閉じる', async () => {
+    const cancel = jest.fn().mockResolvedValue(undefined);
+    const reader = { read: () => new Promise<never>(() => undefined), cancel };
+    await expect(readWithIdleTimeout(reader, 20)).rejects.toBeInstanceOf(
+      StreamInterruptedError,
+    );
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  it('時間内に届けば、そのまま返す', async () => {
+    const reader = {
+      read: () => Promise.resolve({ done: false, value: 1 }),
+      cancel: jest.fn(),
+    };
+    await expect(readWithIdleTimeout(reader, 1000)).resolves.toEqual({
+      done: false,
+      value: 1,
+    });
   });
 });

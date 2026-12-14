@@ -122,7 +122,7 @@ export async function sendChatMessage(
       const decoder = new TextDecoder();
       let buffer = '';
       for (;;) {
-        const { done, value } = await reader.read();
+        const { done, value } = await readWithIdleTimeout(reader);
         if (done) break;
         streamStarted = true;
         buffer += decoder.decode(value, { stream: true });
@@ -147,6 +147,12 @@ export async function sendChatMessage(
       }
       throw new Error('chat request failed: empty stream');
     } catch (err) {
+      if (err instanceof StreamInterruptedError) throw err;
+      if (streamStarted && isNetworkError(err)) {
+        throw new StreamInterruptedError(
+          `Orchestrator からの応答が途中で切れました: ${(err as Error).message}`,
+        );
+      }
       const canRetry =
         !streamStarted &&
         isNetworkError(err) &&
@@ -308,4 +314,40 @@ export function countRepeat(
   return previous && previous.text === norm
     ? { text: norm, count: previous.count + 1 }
     : { text: norm, count: 1 };
+}
+
+/** 応答の受信が途中で止まった/切れたとき。処理は Orchestrator 側で続いている (または終わっている) かもしれない。 */
+export class StreamInterruptedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StreamInterruptedError';
+  }
+}
+
+/** 応答の無通信 (キープアライブも来ない) をこの時間続けたら、切れたと見なす。Orchestrator は 15 秒ごとに送る。 */
+export const STREAM_IDLE_MS = 90_000;
+
+/**
+ * reader.read() を、無通信の制限つきで行う。経路の途中で接続が切れても、エラーにならずに待ち続けることがあるため。
+ */
+export async function readWithIdleTimeout<T>(
+  reader: { read(): Promise<T>; cancel(): Promise<void> },
+  idleMs: number = STREAM_IDLE_MS,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const idle = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reader.cancel().catch(() => undefined);
+      reject(
+        new StreamInterruptedError(
+          `Orchestrator からの応答が ${Math.round(idleMs / 1000)} 秒間ありません (接続が途中で切れた可能性があります)`,
+        ),
+      );
+    }, idleMs);
+  });
+  try {
+    return await Promise.race([reader.read(), idle]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }

@@ -5,6 +5,7 @@ import {
   buildCodingMessage,
   createServiceAuth,
   requirePullRequestUrl,
+  StreamInterruptedError,
   countRepeat,
   MAX_SAME_REPLY,
   sendChatMessage,
@@ -93,13 +94,24 @@ export function createCodingImplementAction(config: Config) {
       ctx.logger.info(
         `Coding Agent へ実装を依頼しています: ${specName} → ${repoSlug}`,
       );
-      const res = await sendChatMessage(
-        baseUrl,
-        message,
-        threadId,
-        status => ctx.logger.info(status),
-        authHeaders,
-      );
+      let res: { reply: string; requires_approval: boolean };
+      try {
+        res = await sendChatMessage(
+          baseUrl,
+          message,
+          threadId,
+          status => ctx.logger.info(status),
+          authHeaders,
+        );
+      } catch (err) {
+        if (!(err instanceof StreamInterruptedError)) throw err;
+        // 応答の受信だけが途切れた。処理は Orchestrator 側で、承認待ちまで進んでいることが多い。
+        // 依頼をやり直す (二重に実行する) のではなく、同じスレッドの承認を送って、状態を取り戻す。
+        ctx.logger.warn(
+          `${err.message}。同じスレッドの承認を送って、状態を取り戻します。thread_id=${threadId}`,
+        );
+        res = { reply: '', requires_approval: true };
+      }
 
       let reply = res.reply;
       let pending = res.requires_approval;
