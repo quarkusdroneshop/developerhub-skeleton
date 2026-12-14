@@ -51,6 +51,11 @@
       <groupId>io.quarkus</groupId>
       <artifactId>quarkus-messaging-kafka</artifactId>
     </dependency>
+    <!-- /q/health/live・/q/health/ready。パイプラインの probe と、Web などの他のアプリが「動いているか」を確かめるのに使う -->
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-smallrye-health</artifactId>
+    </dependency>
 
     <!-- TEST -->
     <dependency>
