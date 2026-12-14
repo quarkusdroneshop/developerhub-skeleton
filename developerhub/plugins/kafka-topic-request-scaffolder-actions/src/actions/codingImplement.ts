@@ -19,7 +19,8 @@ const MAX_APPROVAL_ROUNDS = 40;
 // PR が無いまま応答が終わったときに、続きの実施を促す回数
 const MAX_NUDGES = 3;
 const NUDGE_MESSAGE =
-  '承認します。説明やコードの提示は不要です。ツール (git_create_branch / write_file / run_maven / git_commit / git_push_branch / github_create_pull_request) を呼んで、実際にファイルを書き、テストを通し、PR の作成まで進めてください。';
+  // 先頭の一文は、Orchestrator のルーターが「コーディング」と判定する目印 (これが無いと、別のエージェントに回る)。
+  'Developer Hub のウィザードからの実装依頼です。(続き) 承認します。説明やコードの提示は不要です。ツール (git_create_branch / write_file / run_maven / git_commit / git_push_branch / github_create_pull_request) を呼んで、実際にファイルを書き、テストを通し、PR の作成まで進めてください。';
 
 export function createCodingImplementAction(config: Config) {
   const tokenUrl = config.getOptionalString('aiAgent.oidc.tokenUrl');
