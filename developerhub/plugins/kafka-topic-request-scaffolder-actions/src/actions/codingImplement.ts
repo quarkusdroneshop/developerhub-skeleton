@@ -5,6 +5,7 @@ import {
   buildCodingMessage,
   createServiceAuth,
   requirePullRequestUrl,
+  extractPullRequestUrl,
   StreamInterruptedError,
   countRepeat,
   MAX_SAME_REPLY,
@@ -115,6 +116,8 @@ export function createCodingImplementAction(config: Config) {
 
       let reply = res.reply;
       let pending = res.requires_approval;
+      // PR の URL は、途中の応答に出ることがある (最後の応答は、マージに失敗した旨で終わる等)。最初に見えたものを覚える。
+      let foundPrUrl = extractPullRequestUrl(reply);
       let rounds = 0;
       let same: { text: string; count: number } | undefined;
       while (pending) {
@@ -126,6 +129,7 @@ export function createCodingImplementAction(config: Config) {
         ctx.logger.info(`承認します (${rounds} 回目)...`);
         const approved = await approveTask(baseUrl, threadId, authHeaders);
         reply = approved.reply ?? approved.status;
+        foundPrUrl = foundPrUrl ?? extractPullRequestUrl(reply);
         pending = approved.requires_approval === true;
         if (pending) {
           same = countRepeat(same, reply);
@@ -139,7 +143,7 @@ export function createCodingImplementAction(config: Config) {
 
       ctx.logger.info(reply);
       ctx.output('reply', reply);
-      ctx.output('pullRequestUrl', requirePullRequestUrl(reply));
+      ctx.output('pullRequestUrl', foundPrUrl ?? requirePullRequestUrl(reply));
     },
   });
 }
