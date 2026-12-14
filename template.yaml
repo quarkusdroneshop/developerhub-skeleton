@@ -2,8 +2,10 @@ apiVersion: scaffolder.backstage.io/v1beta3
 kind: Template
 metadata:
   name: tekton-trigger-template
-  title: マイクロサービスのテンプレート
-  description: BackstageからTriggerでPipelineRun実行
+  title: APPs サービスのテンプレート
+  description: |
+    AI Agent に Application の新規作成を依頼します。
+    仕様を理解しコーディングエージェントが作成、PipelineRunまで実行します
 spec:
   owner: user:default/nmushino
   type: service
