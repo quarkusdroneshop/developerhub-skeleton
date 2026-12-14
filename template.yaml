@@ -143,6 +143,10 @@ spec:
                   send_topic_new:
                     type: boolean
                     title: 送信トピックが新規か (入力欄が決める)
+                    # 入力欄が自動で決める値。確認画面には出さない (出すと、❌ と表示されて紛らわしい)
+                    ui:backstage:
+                      review:
+                        show: false
               agent_confirm:
                 type: boolean
                 title: コードの書き込みと PR の作成、マージを許可します
