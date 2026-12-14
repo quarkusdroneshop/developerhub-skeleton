@@ -700,6 +700,9 @@ spec:
                         app.kubernetes.io/instance=quarkusdroneshop-$APP \
                         app.kubernetes.io/part-of=quarkusdroneshop \
                         app.kubernetes.io/name=$APP --overwrite || true
+                      # oc label は Deployment 自身のラベルだけ。Pod のテンプレートにも付けないと、トポロジーが Pod を見つけられない
+                      oc patch deployment/$APP -n $DEPLOY_NS --type=merge -p \
+                        '{"spec":{"template":{"metadata":{"labels":{"app.kubernetes.io/instance":"quarkusdroneshop-'$APP'","app.kubernetes.io/part-of":"quarkusdroneshop","app.kubernetes.io/name":"'$APP'"}}}}}' || true
                       oc label svc/$APP route/$APP -n $DEPLOY_NS \
                         app.kubernetes.io/instance=quarkusdroneshop-$APP \
                         app.kubernetes.io/part-of=quarkusdroneshop --overwrite || true

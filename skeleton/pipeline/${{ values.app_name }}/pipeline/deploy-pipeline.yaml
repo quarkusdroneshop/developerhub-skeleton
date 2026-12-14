@@ -318,6 +318,13 @@ spec:
             oc start-build $APP --from-dir=target/quarkus-app/ --follow -n quarkusdroneshop-demo
             oc new-app $APP --name=$APP --allow-missing-images -n quarkusdroneshop-demo
 
+            # ── トポロジー用のラベル (Deployment と Pod のテンプレートの両方。Pod に無いと、トポロジーが Pod を見つけられない) ──
+            oc label deployment/$APP -n quarkusdroneshop-demo \
+              app.kubernetes.io/instance=quarkusdroneshop-$APP app.kubernetes.io/part-of=quarkusdroneshop \
+              app.kubernetes.io/name=$APP --overwrite
+            oc patch deployment/$APP -n quarkusdroneshop-demo --type=merge -p \
+              '{"spec":{"template":{"metadata":{"labels":{"app.kubernetes.io/instance":"quarkusdroneshop-'$APP'","app.kubernetes.io/part-of":"quarkusdroneshop","app.kubernetes.io/name":"'$APP'"}}}}}'
+
             # ── すべての env を 1 コマンドでセット（deployment名は new-app が生成する "$APP"）──
             oc set env deployment/$APP \
               JAVA_OPTS_APPEND="-Dquarkus.profile=prod" \
