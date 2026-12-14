@@ -263,6 +263,9 @@ spec:
         repoUrl: github.com?owner=${{ parameters.git_owner_name }}&repo=quarkusdroneshop-${{ parameters.app_name }}
         defaultBranch: main
         repoVisibility: public
+        # main の保護は残す (直接の push は禁止) が、PR のマージに、承認を要求しない。
+        # 承認を 1 件要求すると、PR を作った本人 (Coding Agent) では、承認が揃わず、最初の実装を自動でマージできない。
+        requiredApprovingReviewCount: 0
 
     # Coding Agent が、リポジトリの specs/ の仕様を満たす実装を書き、PR を作ってマージする (最初の実装のみ)。
     # この画面の「作成」が承認になる (agent_confirm が true のときだけ実行される)。
