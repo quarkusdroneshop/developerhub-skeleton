@@ -243,6 +243,7 @@ spec:
         values:
           spec_name: ${{ parameters.spec_name }}
           target_service: quarkusdroneshop-${{ parameters.app_name }}
+          repo_url: https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}
           functional_requirements: ${{ parameters.spec.functional_requirements }}
           precondition: ${{ parameters.spec.precondition }}
           on_violation: ${{ parameters.spec.on_violation }}

@@ -1,0 +1,7 @@
+site_name: '${{ values.target_service }}'
+docs_dir: docs
+nav:
+  - 仕様: spec.md
+  - 開発: index.md
+plugins:
+  - techdocs-core

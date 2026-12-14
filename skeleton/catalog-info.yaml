@@ -9,6 +9,7 @@ metadata:
   labels:
     app: ${{ values.app_name }}
   annotations:
+    backstage.io/techdocs-ref: dir:.
     backstage.io/kubernetes-id: quarkusdroneshop-${{ values.app_name }}
     backstage.io/kubernetes-cluster: ${{ values.system_name }}
     backstage.io/kubernetes-label-selector: app.kubernetes.io/instance=quarkusdroneshop-${{ values.app_name }}
