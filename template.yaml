@@ -807,6 +807,12 @@ spec:
                   claimName: quarkusdroneshop-${{ parameters.app_name }}-shared-workspace-pvc
 
   output:
+    # Coding Agent の応答 (実装の結果と、PR の URL)。Coding Agent を使わなかったときは、その旨を出す。
+    text:
+      - title: AI Agent からの応答
+        content: ${{ steps['implement'].output.reply if parameters.implement_with_agent else 'Coding Agent による実装は、行いませんでした。' }}
+      - title: Pull Request
+        content: ${{ ('[' + steps['implement'].output.pullRequestUrl + '](' + steps['implement'].output.pullRequestUrl + ')') if parameters.implement_with_agent else '(なし)' }}
     links:
       - title: カタログエントリ (Overview / Docs / CI)
         icon: catalog
