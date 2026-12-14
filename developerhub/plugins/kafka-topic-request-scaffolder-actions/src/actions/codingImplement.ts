@@ -16,6 +16,10 @@ import { waitForCodingLlm } from '../codingLlm';
 // 1 回の実装で承認が必要な操作は、clone / 変更 (複数) / コミット / push / PR / マージ。
 // 暴走 (承認を無限に繰り返す) を防ぐため、上限を置く。
 const MAX_APPROVAL_ROUNDS = 40;
+// PR が無いまま応答が終わったときに、続きの実施を促す回数
+const MAX_NUDGES = 3;
+const NUDGE_MESSAGE =
+  '承認します。説明やコードの提示は不要です。ツール (git_create_branch / write_file / run_maven / git_commit / git_push_branch / github_create_pull_request) を呼んで、実際にファイルを書き、テストを通し、PR の作成まで進めてください。';
 
 export function createCodingImplementAction(config: Config) {
   const tokenUrl = config.getOptionalString('aiAgent.oidc.tokenUrl');
@@ -120,25 +124,55 @@ export function createCodingImplementAction(config: Config) {
       let foundPrUrl = extractPullRequestUrl(reply);
       let rounds = 0;
       let same: { text: string; count: number } | undefined;
-      while (pending) {
-        if (++rounds > MAX_APPROVAL_ROUNDS) {
-          throw new Error(
-            `承認の回数が上限 (${MAX_APPROVAL_ROUNDS}) を超えたため中断しました。thread_id=${threadId}`,
-          );
-        }
-        ctx.logger.info(`承認します (${rounds} 回目)...`);
-        const approved = await approveTask(baseUrl, threadId, authHeaders);
-        reply = approved.reply ?? approved.status;
-        foundPrUrl = foundPrUrl ?? extractPullRequestUrl(reply);
-        pending = approved.requires_approval === true;
-        if (pending) {
-          same = countRepeat(same, reply);
-          if (same.count >= MAX_SAME_REPLY) {
+      // 承認待ちの間、承認を送り続ける
+      const drain = async () => {
+        while (pending) {
+          if (++rounds > MAX_APPROVAL_ROUNDS) {
             throw new Error(
-              `同じ応答が ${same.count} 回続いたため中断しました (先へ進めません)。応答: ${same.text.slice(0, 300)}。thread_id=${threadId}`,
+              `承認の回数が上限 (${MAX_APPROVAL_ROUNDS}) を超えたため中断しました。thread_id=${threadId}`,
             );
           }
+          ctx.logger.info(`承認します (${rounds} 回目)...`);
+          const approved = await approveTask(baseUrl, threadId, authHeaders);
+          reply = approved.reply ?? approved.status;
+          foundPrUrl = foundPrUrl ?? extractPullRequestUrl(reply);
+          pending = approved.requires_approval === true;
+          if (pending) {
+            same = countRepeat(same, reply);
+            if (same.count >= MAX_SAME_REPLY) {
+              throw new Error(
+                `同じ応答が ${same.count} 回続いたため中断しました (先へ進めません)。応答: ${same.text.slice(0, 300)}。thread_id=${threadId}`,
+              );
+            }
+          }
         }
+      };
+      await drain();
+
+      // 承認待ちにならず、PR も無いまま応答が終わることがある (コードの案を文章で出して終わる等)。
+      // この画面の「作成」が承認なので、続きの実施を促す。ツールを呼ばせて、実装から PR まで進める。
+      let nudges = 0;
+      while (!foundPrUrl && nudges < MAX_NUDGES) {
+        nudges++;
+        ctx.logger.warn(
+          `応答に PR がありません。実施を促します (${nudges}/${MAX_NUDGES})。応答: ${reply.slice(0, 120)}`,
+        );
+        try {
+          res = await sendChatMessage(
+            baseUrl,
+            NUDGE_MESSAGE,
+            threadId,
+            status => ctx.logger.info(status),
+            authHeaders,
+          );
+        } catch (err) {
+          if (!(err instanceof StreamInterruptedError)) throw err;
+          res = { reply: '', requires_approval: true };
+        }
+        reply = res.reply || reply;
+        foundPrUrl = foundPrUrl ?? extractPullRequestUrl(reply);
+        pending = res.requires_approval;
+        await drain();
       }
 
       ctx.logger.info(reply);
