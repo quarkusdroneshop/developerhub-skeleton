@@ -99,7 +99,7 @@ const useStyles = makeStyles(theme => ({
   // RHDH のテーマや、MUI の複数行入力の既定 (padding: 0) に負けないよう、&& で、詳細度を上げる
   inputRoot: { '&&': { padding: 0 }, fontSize: 11, lineHeight: 1.5 },
   input: { '&&': { padding: theme.spacing(1.25, 1.75) }, boxSizing: 'border-box' },
-  select: { width: '100%', fontSize: 11, padding: theme.spacing(1, 1.5), background: theme.palette.background.paper, color: theme.palette.text.primary, border: `1px solid ${theme.palette.divider}`, borderRadius: 4 },
+  select: { width: '100%', fontSize: 14, padding: theme.spacing(1, 1.5), background: theme.palette.background.paper, color: theme.palette.text.primary, border: `1px solid ${theme.palette.divider}`, borderRadius: 4 },
 }));
 
 const CUSTOM = '__custom__';
