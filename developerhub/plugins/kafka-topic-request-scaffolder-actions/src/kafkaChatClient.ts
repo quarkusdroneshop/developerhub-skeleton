@@ -212,7 +212,6 @@ export async function approveTask(
 export function buildRequestMessage(
   topicName: string,
   site: string,
-  repoSlug: string | undefined,
   comment: string,
 ): string {
   const lines = [
@@ -220,14 +219,10 @@ export function buildRequestMessage(
     `トピック名: ${topicName}`,
     `対象サイト: ${site}`,
   ];
-  if (repoSlug) {
-    lines.push(`対象リポジトリ: ${repoSlug}`);
-  }
   lines.push(`追加コメント: ${comment.trim() || '(なし)'}`);
   lines.push(
     'このトピックが対象サイトの実ブローカーに既に存在する場合は何もせず、' +
-      '存在しない場合のみ、追加コメントおよび対象リポジトリのソースコード/README' +
-      'から説明文を組み立てた上で新規作成してください。',
+      '存在しない場合のみ、Kafka トピックだけを新規作成してください (OpenMetadata には登録しません)。',
   );
   return lines.join('\n');
 }

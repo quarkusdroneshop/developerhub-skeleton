@@ -25,7 +25,6 @@ export function createKafkaTopicRequestAction(config: Config) {
         topicName: z => z.string().describe('作成するトピック名'),
         site: z => z.string().describe('対象サイト'),
         comment: z => z.string().optional().describe('追加コメント'),
-        repoSlug: z => z.string().optional().describe('対象リポジトリ'),
       },
       output: {
         reply: z => z.string().describe('AI Agent からの最終応答'),
@@ -41,12 +40,11 @@ export function createKafkaTopicRequestAction(config: Config) {
         );
       }
 
-      const { topicName, site, comment, repoSlug } = ctx.input;
+      const { topicName, site, comment } = ctx.input;
       const threadId = crypto.randomUUID();
       const message = buildRequestMessage(
         topicName,
         site,
-        repoSlug,
         comment ?? '',
       );
 
