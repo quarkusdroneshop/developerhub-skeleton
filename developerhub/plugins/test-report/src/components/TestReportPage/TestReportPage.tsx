@@ -6,6 +6,10 @@ import { useApi, configApiRef } from '@backstage/core-plugin-api';
 // 未設定のときは RHDH 自身のドメインにフォールバックする。
 const CLUSTER_NAMES = ['a-cluster', 'b-cluster', 'c-cluster'];
 const NAMESPACE = 'quarkusdroneshop-cicd';
+// フロントエンドは app-config の clusterDomains を読めない (config.d.ts で frontend に公開していない) ため、
+// ビルド時に script/patch-test-report-domains.py が、この表を secrets の CLUSTER_DOMAIN_A/B/C で置き換える。
+// (置き換える形式は、キーを二重引用符で囲んだ 1 つのオブジェクト。形を変えないこと)
+const DEFAULT_CLUSTER_DOMAINS: Record<string, string> = {"a-cluster":"apps.ocp.5v9sq.sandbox3948.opentlc.com","b-cluster":"apps.ocp.jkxjh.sandbox136.opentlc.com","c-cluster":"apps.ocp.rs8bq.sandbox417.opentlc.com"};
 
 function extractDomain(baseUrl: string): string {
   const match = baseUrl.match(/https?:\/\/[^/]+?\.(apps\..+)/);
@@ -23,7 +27,7 @@ export const TestReportContent = () => {
   const config = useApi(configApiRef);
   const [available, setAvailable] = useState<boolean | null>(null);
   const cluster = entity.metadata.annotations?.['backstage.io/kubernetes-cluster'];
-  const clusterDomains: Record<string, string> = {};
+  const clusterDomains: Record<string, string> = { ...DEFAULT_CLUSTER_DOMAINS };
   CLUSTER_NAMES.forEach(n => {
     const v = config.getOptionalString(`clusterDomains.${n}`);
     if (v) clusterDomains[n] = v;
@@ -44,13 +48,13 @@ export const TestReportContent = () => {
 
       <div style={{
         padding: '16px',
-        background: '#f5f5f5',
+        background: 'rgba(128, 128, 128, 0.2)',
         borderRadius: '8px',
         marginBottom: '24px',
         wordBreak: 'break-all',
       }}>
         <strong>URL: </strong>
-        <a href={reportUrl} target="_blank" rel="noopener noreferrer">
+        <a href={reportUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'underline' }}>
           {reportUrl}
         </a>
       </div>
@@ -74,13 +78,13 @@ export const TestReportContent = () => {
       </a>
 
       {available === false && (
-        <p style={{ marginTop: '16px', color: '#888' }}>
+        <p style={{ marginTop: '16px', opacity: 0.75 }}>
           ※ テストレポートがまだ生成されていないか、サービスが起動していない可能性があります。
         </p>
       )}
 
       <div style={{ marginTop: '32px' }}>
-        <p style={{ color: '#555', fontSize: '13px' }}>
+        <p style={{ opacity: 0.75, fontSize: '13px' }}>
           ※ セキュリティポリシー（Mixed Content）のため、HTTPS の RHDH ページ内に
           HTTP のテストレポートを直接埋め込むことができません。<br />
           上のボタンから新しいタブで開いてください。
