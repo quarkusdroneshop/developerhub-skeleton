@@ -228,9 +228,16 @@ spec:
           owner: ${{ parameters.owner }}
           system_name: ${{ parameters.system_name }}
           image_tag: ${{ parameters.image_tag }}
-          # 受信トピックは、「機能の実装」の仕様で選んだ最初のもの (未選択なら orders-in)。prod と dev で同じ名前を使う
+          # 受信トピックは、「機能の実装」の仕様で選んだ最初のもの (未選択なら orders-in)。
+          # prod は選んだ名前のまま (他サイトのトピックなら shop-asite.orders-in のような、MM2 の接頭辞付き)。
+          # dev (ローカル) は、接頭辞 (shop-xxx.) を外した実名を使う。
           kafka_topic_orders_in_prod: ${{ parameters.spec.receive_topics[0] if (parameters.spec.receive_topics | length) else "orders-in" }}
-          kafka_topic_orders_in_dev: ${{ parameters.spec.receive_topics[0] if (parameters.spec.receive_topics | length) else "orders-in" }}
+          kafka_topic_orders_in_dev: ${{ (parameters.spec.receive_topics[0] | replace(r/^shop-[a-z]+\./, "")) if (parameters.spec.receive_topics | length) else "orders-in" }}
+          # 送信トピックは、仕様で選んだもの (send_topic)。自分のクラスタのトピックなので、接頭辞は付けない。
+          # 未選択なら、Outgoing の設定はコメントアウトのまま (kafka_out_off が "#")。チャンネル名は、トピック名の「.」を「-」にしたもの。
+          kafka_topic_out: ${{ parameters.spec.send_topic if parameters.spec.send_topic else "none" }}
+          kafka_out_channel: ${{ (parameters.spec.send_topic | replace(".", "-")) if parameters.spec.send_topic else "none" }}
+          kafka_out_off: ${{ "" if parameters.spec.send_topic else "#" }}
           enable_checkstyle: ${{ parameters.enable_checkstyle }}
           enable_pmd: ${{ parameters.enable_pmd }}
           enable_semgrep: ${{ parameters.enable_semgrep }}
