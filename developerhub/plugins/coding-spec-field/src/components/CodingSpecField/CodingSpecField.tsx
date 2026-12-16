@@ -118,7 +118,7 @@ export const CodingSpecFieldComponent = (
   const system = (formContext?.formData as { system_name?: string } | undefined)?.system_name;
   const topics = useTopicEntities();
   const choices = topicChoices(topics.entities, system);
-  const ownChoices = choices.filter(x => !x.remote);      // 送信先は、このクラスタのトピックだけ
+  const ownChoices = choices.filter(x => !x.remote && !x.dataProduct);      // 送信先は、このクラスタのトピックだけ
   const rx = v.receive_topics ?? [];
   const sendErr = sendTopicError(v.send_topic);
   const reqRows = requirementRows(v);
@@ -276,6 +276,15 @@ export const CodingSpecFieldComponent = (
                     </option>
                   ))}
                 </optgroup>
+                {choices.some(x => x.dataProduct && !rx.includes(x.topic)) && (
+                  <optgroup label="データプロダクト">
+                    {choices.filter(x => x.dataProduct && !rx.includes(x.topic)).map(x => (
+                      <option key={x.topic} value={x.topic}>
+                        {x.topic}{x.description ? ` — ${x.description}` : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
                 <optgroup label="他のクラスタから複製されたトピック">
                   {choices.filter(x => x.remote && !rx.includes(x.topic)).map(x => (
                     <option key={x.topic} value={x.topic}>

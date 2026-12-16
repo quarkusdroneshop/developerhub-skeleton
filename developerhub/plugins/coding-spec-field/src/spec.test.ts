@@ -89,6 +89,21 @@ describe('kafka topics', () => {
     const all = [e('shop-bsite-orders-up', 'b-cluster'), e('shop-asite-orders-up', 'a-cluster')];
     expect(topicChoices(all).map(c => c.topic)).toEqual(['orders-up']);
   });
+  it('lists data-product API topics (AsyncAPI channel) as own, receive-only choices', () => {
+    const api = (name: string, def?: unknown) => ({ kind: 'API', metadata: { name }, spec: { definition: def } });
+    const dp = topicChoices(
+      [
+        e('shop-bsite-orders-in', 'b-cluster'),
+        api('dataproduct-sales', JSON.stringify({ asyncapi: '2.6.0', channels: { 'dataproduct-sales': {} } })),
+        api('orders-up-counter', JSON.stringify({ channels: { 'orders-up': {} } })),
+        api('dataproduct-broken', '{not json'),
+      ],
+      'b-cluster',
+    );
+    expect(dp.filter(c => c.dataProduct).map(c => c.topic)).toEqual(['dataproduct-broken', 'dataproduct-sales', 'orders-up']);
+    expect(dp.every(c => !c.remote)).toBe(true);
+    expect(topicNameOf(api('x', { channels: { 'a.b': {} } }))).toBe('a.b');
+  });
   it('decides whether a typed name is new', () => {
     const ch = topicChoices([e('shop-asite-orders-in', 'a-cluster')], 'a-cluster');
     expect(isNewTopic('orders-in', ch)).toBe(false);

@@ -181,17 +181,32 @@ export type TopicChoice = {
   remote?: boolean;
   /** 元のサイト (A / B / C)。remote のときの表示用 */
   site?: string;
+  /** データプロダクトの出力トピック (カタログの kind: API、タグ data-product)。受信だけに使う */
+  dataProduct?: boolean;
 };
 type TopicEntity = {
+  kind?: string;
   metadata: { name: string; description?: string; annotations?: Record<string, string> };
-  spec?: { system?: string };
+  spec?: { system?: string; definition?: unknown };
 };
+
+/** API (AsyncAPI) の定義から、Kafka のトピック名 (channels の最初のキー) を取り出す。読めなければ undefined。 */
+function channelOf(definition: unknown): string | undefined {
+  try {
+    const doc = typeof definition === 'string' ? JSON.parse(definition) : definition;
+    const name = Object.keys((doc as { channels?: Record<string, unknown> })?.channels ?? {})[0];
+    return name && TOPIC_NAME.test(name) ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Kafka のトピック名として許す形 (小文字英数字、ドット、ハイフン、アンダースコア)。 */
 export const TOPIC_NAME = /^[a-z0-9][a-z0-9._-]*$/;
 
 /** カタログのエンティティから、実在のトピック名を取り出す。OpenMetadata の URL (…:9094.orders-in) の末尾、無ければ shop-<サイト>- を除いた名前。 */
 export function topicNameOf(e: TopicEntity): string {
+  if (e.kind === 'API') return channelOf(e.spec?.definition) ?? e.metadata.name;   // データプロダクト: AsyncAPI のチャンネル名
   const url = e.metadata.annotations?.['openmetadata/explore-url'];
   if (url) {
     try {
@@ -220,9 +235,10 @@ export function topicChoices(entities: TopicEntity[], system?: string): TopicCho
   const seen = new Set<string>();
   const out: TopicChoice[] = [];
   for (const e of entities) {
-    const remote = !!system && !!e.spec?.system && e.spec.system !== system;
+    const dataProduct = e.kind === 'API';
+    const remote = !dataProduct && !!system && !!e.spec?.system && e.spec.system !== system;
     const real = topicNameOf(e);
-    const alias = aliasOf(e.metadata.name);
+    const alias = dataProduct ? undefined : aliasOf(e.metadata.name);
     const topic = remote && alias ? `${alias}.${real}` : real;
     if (seen.has(topic)) continue;
     seen.add(topic);
@@ -233,6 +249,7 @@ export function topicChoices(entities: TopicEntity[], system?: string): TopicCho
       system: e.spec?.system,
       remote,
       site: siteOf(e.spec?.system),
+      dataProduct,
     });
   }
   return out.sort((a, b) => Number(!!a.remote) - Number(!!b.remote) || a.topic.localeCompare(b.topic));
