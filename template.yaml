@@ -228,14 +228,11 @@ spec:
           owner: ${{ parameters.owner }}
           system_name: ${{ parameters.system_name }}
           image_tag: ${{ parameters.image_tag }}
-          # 受信トピックは、「機能の実装」の仕様で選んだ最初のもの (未選択なら orders-in)。
+          # 受信トピックは、「機能の実装」の仕様で選んだもの (複数可。未選択なら orders-in)。
+          # 雛形が、トピックごとにチャンネルを作る。dataproduct-* は Avro (Apicurio Registry)、それ以外は JSON。
           # prod は選んだ名前のまま (他サイトのトピックなら shop-asite.orders-in のような、MM2 の接頭辞付き)。
-          # dev (ローカル) は、接頭辞 (shop-xxx.) を外した実名を使う。
-          kafka_topic_orders_in_prod: ${{ parameters.spec.receive_topics[0] if (parameters.spec.receive_topics | length) else "orders-in" }}
-          # 受信トピックが、データプロダクト (dataproduct-*) なら、Avro (Apicurio Registry) で読む版を出す。
-          # それ以外 (orders-in など) は、従来どおり JSON (OrderTicketDeserializer)。
-          input_avro: ${{ "true" if ((parameters.spec.receive_topics | length) and ("dataproduct-" in parameters.spec.receive_topics[0])) else "false" }}
-          kafka_topic_orders_in_dev: ${{ (parameters.spec.receive_topics[0] | replace(r/^shop-[a-z]+\./, "")) if (parameters.spec.receive_topics | length) else "orders-in" }}
+          # dev (ローカル) は、雛形が、接頭辞 (shop-xxx.) を外した実名にする。
+          receive_topics: ${{ parameters.spec.receive_topics }}
           # 送信トピックは、仕様で選んだもの (send_topic)。自分のクラスタのトピックなので、接頭辞は付けない。
           # 未選択なら、Outgoing の設定はコメントアウトのまま (kafka_out_off が "#")。チャンネル名は、トピック名の「.」を「-」にしたもの。
           kafka_topic_out: ${{ parameters.spec.send_topic if parameters.spec.send_topic else "none" }}

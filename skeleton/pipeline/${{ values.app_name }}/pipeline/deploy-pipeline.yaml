@@ -314,7 +314,7 @@ spec:
             KAFKA_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.KAFKA_BOOTSTRAP_URLS}')
             QUARKUS_LOG_LEVEL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.QUARKUS_LOG_LEVEL}')
             QUARKUSDRONESHOP_LOG_LEVEL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.QUARKUSDRONESHOP_LOG_LEVEL}')
-{%- if values.input_avro == "true" %}
+{%- if "dataproduct-" in ((values.receive_topics or []) | join(" ")) %}
             # 入力が Avro: スキーマを引くレジストリの URL を ConfigMap から読む (空のまま渡すと、起動に失敗する)。
             # ORDERS_IN_REGISTRY_URL は、入力トピックを書いたサイト (Flink のあるサイト) のレジストリ。未設定なら APICURIO_REGISTRY_URL (自サイト) を使う。
             APICURIO_REGISTRY_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.APICURIO_REGISTRY_URL}')
@@ -346,7 +346,7 @@ spec:
               QUARKUS_LOG_LEVEL="$QUARKUS_LOG_LEVEL" \
               QUARKUSDRONESHOP_LOG_LEVEL="$QUARKUSDRONESHOP_LOG_LEVEL" \
               -n quarkusdroneshop-demo
-{%- if values.input_avro == "true" %}
+{%- if "dataproduct-" in ((values.receive_topics or []) | join(" ")) %}
             if [ -n "$APICURIO_REGISTRY_URL" ]; then
               oc set env deployment/$APP APICURIO_REGISTRY_URL="$APICURIO_REGISTRY_URL" -n quarkusdroneshop-demo
             fi

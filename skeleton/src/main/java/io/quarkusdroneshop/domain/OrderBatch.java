@@ -16,6 +16,8 @@ public class OrderBatch {
 
     public String orderSource;
     public String location;
+    // ポイント会員の ID。会員でない注文は null (counter が付けるメッセージの loyaltyMemberId)
+    public String loyaltyMemberId;
 
     public List<LineItem> qdca10LineItems;
     public List<LineItem> qdca10proLineItems;
@@ -25,6 +27,8 @@ public class OrderBatch {
         public String item;
         public BigDecimal price;
         public String name;
+        // 明細の ID。assembly-order-work (Avro) の itemId と同じ値で、注文と組立の状態を結びつけるキー
+        public String itemId;
     }
 
 }

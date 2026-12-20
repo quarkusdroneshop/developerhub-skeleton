@@ -51,7 +51,7 @@
       <groupId>io.quarkus</groupId>
       <artifactId>quarkus-messaging-kafka</artifactId>
     </dependency>
-{%- if values.input_avro == "true" %}
+{%- if "dataproduct-" in ((values.receive_topics or []) | join(" ")) %}
     <!-- 入力が Avro (データプロダクトのトピック) のとき: Apicurio Registry のスキーマで読む -->
     <dependency>
       <groupId>io.quarkus</groupId>
