@@ -728,6 +728,25 @@ spec:
                           KAFKA_BOOTSTRAP_URLS=$KAFKA_URL \
                           JAVA_OPTS_APPEND="-Dquarkus.profile=prod" -n $DEPLOY_NS
                       fi
+                      # 受信トピックが dataproduct-* (Avro) のとき、スキーマを引くレジストリの URL を、ConfigMap から読んで渡す。
+                      # 渡さないと、localhost:8080 に問い合わせ、HTML が返って、起動後に読み取りが失敗し続ける。
+                      # ORDERS_IN_REGISTRY_URL は入力トピックを書いたサイトのレジストリ。未設定なら APICURIO_REGISTRY_URL (自サイト)。
+                      INPUT_AVRO="${{ "true" if ("dataproduct-" in ((parameters.spec.receive_topics or []) | join(" "))) else "false" }}"
+                      if [ "$INPUT_AVRO" = "true" ]; then
+                        REG_URL=$(oc get configmap droneshop-config -n $DEPLOY_NS \
+                          -o jsonpath='{.data.APICURIO_REGISTRY_URL}' 2>/dev/null || echo "")
+                        IN_REG_URL=$(oc get configmap droneshop-config -n $DEPLOY_NS \
+                          -o jsonpath='{.data.ORDERS_IN_REGISTRY_URL}' 2>/dev/null || echo "")
+                        if [ -z "$REG_URL" ] && [ -z "$IN_REG_URL" ]; then
+                          echo "警告: ConfigMap droneshop-config に APICURIO_REGISTRY_URL も ORDERS_IN_REGISTRY_URL もありません。Avro のスキーマを引けず、読み取りに失敗します"
+                        fi
+                        if [ -n "$REG_URL" ]; then
+                          oc set env deployment/$APP APICURIO_REGISTRY_URL="$REG_URL" -n $DEPLOY_NS
+                        fi
+                        if [ -n "$IN_REG_URL" ]; then
+                          oc set env deployment/$APP ORDERS_IN_REGISTRY_URL="$IN_REG_URL" -n $DEPLOY_NS
+                        fi
+                      fi
                 workspaces:
                   - name: source
                     workspace: shared-workspace
