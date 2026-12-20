@@ -51,6 +51,13 @@
       <groupId>io.quarkus</groupId>
       <artifactId>quarkus-messaging-kafka</artifactId>
     </dependency>
+{%- if values.input_avro == "true" %}
+    <!-- 入力が Avro (データプロダクトのトピック) のとき: Apicurio Registry のスキーマで読む -->
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-apicurio-registry-avro</artifactId>
+    </dependency>
+{%- endif %}
     <!-- /q/health/live・/q/health/ready。パイプラインの probe と、Web などの他のアプリが「動いているか」を確かめるのに使う -->
     <dependency>
       <groupId>io.quarkus</groupId>

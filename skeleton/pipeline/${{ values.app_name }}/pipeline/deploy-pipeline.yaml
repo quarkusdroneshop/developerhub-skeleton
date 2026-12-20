@@ -314,6 +314,15 @@ spec:
             KAFKA_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.KAFKA_BOOTSTRAP_URLS}')
             QUARKUS_LOG_LEVEL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.QUARKUS_LOG_LEVEL}')
             QUARKUSDRONESHOP_LOG_LEVEL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.QUARKUSDRONESHOP_LOG_LEVEL}')
+{%- if values.input_avro == "true" %}
+            # 入力が Avro: スキーマを引くレジストリの URL を ConfigMap から読む (空のまま渡すと、起動に失敗する)。
+            # ORDERS_IN_REGISTRY_URL は、入力トピックを書いたサイト (Flink のあるサイト) のレジストリ。未設定なら APICURIO_REGISTRY_URL (自サイト) を使う。
+            APICURIO_REGISTRY_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.APICURIO_REGISTRY_URL}')
+            ORDERS_IN_REGISTRY_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.ORDERS_IN_REGISTRY_URL}')
+            if [ -z "$APICURIO_REGISTRY_URL" ] && [ -z "$ORDERS_IN_REGISTRY_URL" ]; then
+              echo "警告: ConfigMap droneshop-config に APICURIO_REGISTRY_URL も ORDERS_IN_REGISTRY_URL もありません。Avro のスキーマを引けず、起動に失敗します"
+            fi
+{%- endif %}
 
             oc new-build --binary --name=$APP --image=registry.access.redhat.com/ubi10/openjdk-25:1.24 -n quarkusdroneshop-demo
             oc patch bc/$APP -n quarkusdroneshop-demo --type=json -p '[{"op":"replace","path":"/spec/strategy/sourceStrategy/from","value":{"kind":"DockerImage","name":"registry.access.redhat.com/ubi10/openjdk-25:1.24"}}]'
@@ -337,6 +346,14 @@ spec:
               QUARKUS_LOG_LEVEL="$QUARKUS_LOG_LEVEL" \
               QUARKUSDRONESHOP_LOG_LEVEL="$QUARKUSDRONESHOP_LOG_LEVEL" \
               -n quarkusdroneshop-demo
+{%- if values.input_avro == "true" %}
+            if [ -n "$APICURIO_REGISTRY_URL" ]; then
+              oc set env deployment/$APP APICURIO_REGISTRY_URL="$APICURIO_REGISTRY_URL" -n quarkusdroneshop-demo
+            fi
+            if [ -n "$ORDERS_IN_REGISTRY_URL" ]; then
+              oc set env deployment/$APP ORDERS_IN_REGISTRY_URL="$ORDERS_IN_REGISTRY_URL" -n quarkusdroneshop-demo
+            fi
+{%- endif %}
 
             # ── liveness/readiness プローブ設定 ────────────────────
             oc set probe deployment/$APP --liveness --get-url=http://:8080/q/health/live --initial-delay-seconds=15 --period-seconds=15 -n quarkusdroneshop-demo
