@@ -97,8 +97,8 @@ const useStyles = makeStyles(theme => ({
     wordBreak: 'break-word',
   },
   // RHDH のテーマや、MUI の複数行入力の既定 (padding: 0) に負けないよう、&& で、詳細度を上げる
-  inputRoot: { '&&': { padding: 0 }, fontSize: 11, lineHeight: 1.5 },
-  input: { '&&': { padding: theme.spacing(1.25, 1.75) }, boxSizing: 'border-box' },
+  inputRoot: { '&&': { padding: 0 }, '& textarea': { padding: 0 }, fontSize: 13, lineHeight: 1.4 },
+  input: { '&&': { padding: theme.spacing(0.75, 1) }, boxSizing: 'border-box' },
   select: { width: '100%', fontSize: 14, padding: theme.spacing(1, 1.5), background: theme.palette.background.paper, color: theme.palette.text.primary, border: `1px solid ${theme.palette.divider}`, borderRadius: 4 },
 }));
 
@@ -172,7 +172,7 @@ export const CodingSpecFieldComponent = (
           </div>
           {reqRows.map((t, i) => (
             <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 8 }}>
-              <span className={c.chip} style={{ marginTop: 6, flex: 'none' }}>FR-{i + 1}</span>
+              <span className={c.chip} style={{ marginTop: 4, flex: 'none' }}>FR-{i + 1}</span>
               <TextField
                 multiline
                 minRows={2}

@@ -17,7 +17,8 @@ class AvroFieldsTest {
         {"type":"record","name":"R","fields":[
           {"name":"id","type":["null","string"],"default":null},
           {"name":"n","type":["null","long"],"default":null},
-          {"name":"total","type":["null",{"type":"bytes","logicalType":"decimal","precision":12,"scale":2}],"default":null}
+          {"name":"total","type":["null",{"type":"bytes","logicalType":"decimal",
+            "precision":12,"scale":2}],"default":null}
         ]}""");
 
     @Test
