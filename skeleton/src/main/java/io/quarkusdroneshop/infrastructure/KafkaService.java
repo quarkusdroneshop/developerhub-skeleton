@@ -62,7 +62,8 @@ ${{ "" }}
                 logger.debug("null のレコード (削除マーカー) を読み飛ばしました");
                 return;
             }
-            // 入力は Avro (Apicurio Registry のスキーマ)。フィールドは record.get("<名前>") で読む。
+            // 入力は Avro (Apicurio Registry のスキーマ)。フィールドは、AvroFields で読む (getString / getLong / getDecimal)。
+            // 金額 (decimal) を、record.get(...) から自分で変換しない: スケールを誤り、120.00 が 12000 になる。
             // スキーマは src/main/resources/avro/ に置く (Coding Agent が fetch_input_schemas で得て保存する)。
             logger.info("Received Avro record: schema={}", record.getSchema().getFullName());
 
