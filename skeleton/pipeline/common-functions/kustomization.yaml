@@ -17,3 +17,4 @@ resources:
 - tasks/wapiti-scan.yaml
 - tasks/pipeline-summary.yaml
 - tasks/nodejs-test.yaml
+- tasks/argocd-release.yaml

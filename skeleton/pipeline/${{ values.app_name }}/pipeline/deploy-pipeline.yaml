@@ -19,6 +19,12 @@ spec:
     - name: report-url
       description: Test report URL
       value: $(tasks.pipeline-summary.results.report-url)
+    - name: argocd-url
+      description: ArgoCD の画面の、Application の URL (ゲートが失敗したときは、ここで Sync する)
+      value: $(tasks.argocd-release.results.argocd-url)
+    - name: release-decision
+      description: auto-synced (自動でリリース) / waiting-for-approval (人の承認待ち) / skipped
+      value: $(tasks.argocd-release.results.decision)
   workspaces:
     - name: shared-workspace
     - name: maven-cache
@@ -209,7 +215,7 @@ spec:
         name: wapiti-scan
       params:
         - name: APP_NAME
-          value: "${{ values.app_name }}"
+          value: "${{ values.app_name }}-candidate"
         - name: NAMESPACE
           value: "quarkusdroneshop-demo"
       workspaces:
@@ -303,65 +309,83 @@ spec:
             #!/bin/bash
             set -e
 
-            APP=${{ values.app_name }}
-            oc delete all -l app=$APP -n quarkusdroneshop-demo || true
-            oc delete bc/$APP -n quarkusdroneshop-demo || true
+            NS=quarkusdroneshop-demo
+            REPO=image-registry.openshift-image-registry.svc:5000/$NS/${{ values.app_name }}
 
-            # ── env を先読みしてから new-app（余分なロールアウトを防ぐ）──────
-            PGSQL_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.PGSQL_URL}')
-            PGSQL_USER=$(oc get secret droneshopdb-pguser-droneshopadmin -n quarkusdroneshop-demo -o=jsonpath='{.data.user}' | base64 --decode)
-            PGSQL_PASS=$(oc get secret droneshopdb-pguser-droneshopadmin -n quarkusdroneshop-demo -o=jsonpath='{.data.password}' | base64 --decode)
-            KAFKA_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.KAFKA_BOOTSTRAP_URLS}')
-            QUARKUS_LOG_LEVEL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.QUARKUS_LOG_LEVEL}')
-            QUARKUSDRONESHOP_LOG_LEVEL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.QUARKUSDRONESHOP_LOG_LEVEL}')
-{%- if "dataproduct-" in ((values.receive_topics or []) | join(" ")) %}
-            # 入力が Avro: スキーマを引くレジストリの URL を ConfigMap から読む (空のまま渡すと、起動に失敗する)。
-            # ORDERS_IN_REGISTRY_URL は、入力トピックを書いたサイト (Flink のあるサイト) のレジストリ。未設定なら APICURIO_REGISTRY_URL (自サイト) を使う。
-            APICURIO_REGISTRY_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.APICURIO_REGISTRY_URL}')
-            ORDERS_IN_REGISTRY_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.ORDERS_IN_REGISTRY_URL}')
-            if [ -z "$APICURIO_REGISTRY_URL" ] && [ -z "$ORDERS_IN_REGISTRY_URL" ]; then
-              echo "警告: ConfigMap droneshop-config に APICURIO_REGISTRY_URL も ORDERS_IN_REGISTRY_URL もありません。Avro のスキーマを引けず、起動に失敗します"
+            # ── 1. イメージを作る。本番扱いの ${{ values.app_name }} (ArgoCD が管理) と、その ImageStream は、消さない ──
+            oc delete bc/${{ values.app_name }} -n $NS || true
+            oc new-build --binary --name=${{ values.app_name }} --image=registry.access.redhat.com/ubi10/openjdk-25:1.24 -n $NS || true
+            oc patch bc/${{ values.app_name }} -n $NS --type=json -p '[{"op":"replace","path":"/spec/strategy/sourceStrategy/from","value":{"kind":"DockerImage","name":"registry.access.redhat.com/ubi10/openjdk-25:1.24"}}]'
+            oc start-build ${{ values.app_name }} --from-dir=target/quarkus-app/ --follow -n $NS
+            DIGEST=$(oc get istag ${{ values.app_name }}:latest -n $NS -o jsonpath='{.image.metadata.name}')
+            echo "ビルドしたイメージ: $REPO@$DIGEST"
+
+            # ── 2. 隔離した ${{ values.app_name }}-candidate を起動する (DAST の対象。Kafka は読まない) ──
+            # イメージ (digest) は、起動の前に、1 回の apply で渡す (起動の後に oc set image を重ねると、Pod が 2 回、入れ替わる)
+            WORK=$(mktemp -d)
+            cp -r deploy $WORK/deploy
+            mkdir -p $WORK/deploy/final
+            cat > $WORK/deploy/final/kustomization.yaml <<EOK
+            apiVersion: kustomize.config.k8s.io/v1beta1
+            kind: Kustomization
+            resources:
+              - ../candidate
+            images:
+              - name: $REPO
+                newName: $REPO
+                digest: $DIGEST
+            EOK
+            oc delete -k deploy/candidate -n $NS --ignore-not-found=true || true
+            oc kustomize $WORK/deploy/final | grep -E "image:"
+            oc apply -k $WORK/deploy/final -n $NS
+            if ! oc rollout status deployment/${{ values.app_name }}-candidate -n $NS --timeout=600s; then
+              # 失敗の原因が、後片付け (finally) で消えてしまうので、先にログと状態を、出力に残す
+              echo "================ candidate が起動しません。診断の情報 ================"
+              oc get pods -n $NS -l app=${{ values.app_name }}-candidate -o wide || true
+              for P in $(oc get pods -n $NS -l app=${{ values.app_name }}-candidate -o name | head -3); do
+                echo "--- $P の状態"
+                oc get $P -n $NS -o jsonpath='{range .status.containerStatuses[*]}{.state}{" last="}{.lastState}{"\n"}{end}' || true
+                echo "--- $P の前回のログ (末尾 80 行)"
+                oc logs $P -n $NS --previous --tail=80 2>&1 || oc logs $P -n $NS --tail=80 2>&1 || true
+              done
+              oc get events -n $NS --sort-by=.lastTimestamp | grep -i candidate | tail -15 || true
+              exit 1
             fi
-{%- endif %}
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+    # 品質ゲートを通ったときだけ、自動で Sync する。通らないときは、OutOfSync のまま止め、人が ArgoCD で Sync する
+    - name: argocd-release
+      runAfter:
+        - pipeline-summary
+      taskRef:
+        kind: Task
+        name: argocd-release
+      params:
+        - name: APP_NAME
+          value: ${{ values.app_name }}
+        - name: NAMESPACE
+          value: quarkusdroneshop-demo
+        - name: APPLICATION
+          value: quarkusdroneshop-${{ values.app_name }}
+        - name: REPORT_URL
+          value: $(tasks.pipeline-summary.results.report-url)
+      workspaces:
+        - name: source
+          workspace: shared-workspace
 
-            oc new-build --binary --name=$APP --image=registry.access.redhat.com/ubi10/openjdk-25:1.24 -n quarkusdroneshop-demo
-            oc patch bc/$APP -n quarkusdroneshop-demo --type=json -p '[{"op":"replace","path":"/spec/strategy/sourceStrategy/from","value":{"kind":"DockerImage","name":"registry.access.redhat.com/ubi10/openjdk-25:1.24"}}]'
-            oc start-build $APP --from-dir=target/quarkus-app/ --follow -n quarkusdroneshop-demo
-            oc new-app $APP --name=$APP --allow-missing-images -n quarkusdroneshop-demo
-
-            # ── トポロジー用のラベル (Deployment と Pod のテンプレートの両方。Pod に無いと、トポロジーが Pod を見つけられない) ──
-            oc label deployment/$APP -n quarkusdroneshop-demo \
-              app.kubernetes.io/instance=quarkusdroneshop-$APP app.kubernetes.io/part-of=quarkusdroneshop \
-              app.kubernetes.io/name=$APP --overwrite
-            oc patch deployment/$APP -n quarkusdroneshop-demo --type=merge -p \
-              '{"spec":{"template":{"metadata":{"labels":{"app.kubernetes.io/instance":"quarkusdroneshop-'$APP'","app.kubernetes.io/part-of":"quarkusdroneshop","app.kubernetes.io/name":"'$APP'"}}}}}'
-
-            # ── すべての env を 1 コマンドでセット（deployment名は new-app が生成する "$APP"）──
-            oc set env deployment/$APP \
-              JAVA_OPTS_APPEND="-Dquarkus.profile=prod" \
-              PGSQL_URL="$PGSQL_URL" \
-              PGSQL_USER="$PGSQL_USER" \
-              PGSQL_PASS="$PGSQL_PASS" \
-              KAFKA_BOOTSTRAP_URLS="$KAFKA_URL" \
-              QUARKUS_LOG_LEVEL="$QUARKUS_LOG_LEVEL" \
-              QUARKUSDRONESHOP_LOG_LEVEL="$QUARKUSDRONESHOP_LOG_LEVEL" \
-              -n quarkusdroneshop-demo
-{%- if "dataproduct-" in ((values.receive_topics or []) | join(" ")) %}
-            if [ -n "$APICURIO_REGISTRY_URL" ]; then
-              oc set env deployment/$APP APICURIO_REGISTRY_URL="$APICURIO_REGISTRY_URL" -n quarkusdroneshop-demo
-            fi
-            if [ -n "$ORDERS_IN_REGISTRY_URL" ]; then
-              oc set env deployment/$APP ORDERS_IN_REGISTRY_URL="$ORDERS_IN_REGISTRY_URL" -n quarkusdroneshop-demo
-            fi
-{%- endif %}
-
-            # ── liveness/readiness プローブ設定 ────────────────────
-            oc set probe deployment/$APP --liveness --get-url=http://:8080/q/health/live --initial-delay-seconds=15 --period-seconds=15 -n quarkusdroneshop-demo
-            oc set probe deployment/$APP --readiness --get-url=http://:8080/q/health/ready --initial-delay-seconds=10 --period-seconds=10 -n quarkusdroneshop-demo
-
-            # Expose Route for /q/health checks from other clusters
-            oc expose svc/$APP -n quarkusdroneshop-demo || true
-            oc patch route $APP -n quarkusdroneshop-demo --type=merge -p '{"spec":{"tls":{"termination":"edge","insecureEdgeTerminationPolicy":"Allow"}}}' || true
+  finally:
+    # テスト専用の ${{ values.app_name }}-candidate は、成功・失敗に関わらず、最後に必ず消す
+    - name: cleanup-candidate
+      taskRef:
+        kind: Task
+        name: push-app-task
+      params:
+        - name: SCRIPT
+          value: |
+            #!/bin/bash
+            NS=quarkusdroneshop-demo
+            oc delete -k deploy/candidate -n $NS --ignore-not-found=true || true
       workspaces:
         - name: source
           workspace: shared-workspace
