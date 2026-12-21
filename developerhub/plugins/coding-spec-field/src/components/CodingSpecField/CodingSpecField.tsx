@@ -109,10 +109,19 @@ const useStyles = makeStyles(theme => ({
   // RHDH のテーマや、MUI の複数行入力の既定 (padding: 0) に負けないよう、&& で、詳細度を上げる
   inputRoot: { '&&': { padding: 0 }, '& textarea': { padding: 0 }, fontSize: 12, lineHeight: 1.4 },
   input: { '&&': { padding: theme.spacing(0.75, 1) }, boxSizing: 'border-box' },
-  select: { width: '100%', fontSize: 12, padding: theme.spacing(1, 1.5), background: theme.palette.background.paper, color: theme.palette.text.primary, border: `1px solid ${theme.palette.divider}`, borderRadius: 4 },
+  select: { width: '100%', maxWidth: '100%', textOverflow: 'ellipsis', fontSize: 12, padding: theme.spacing(1, 1.5), background: theme.palette.background.paper, color: theme.palette.text.primary, border: `1px solid ${theme.palette.divider}`, borderRadius: 4 },
 }));
 
 const CUSTOM = '__custom__';
+
+/** 選択肢の表示。説明は、最初の 1 文だけにして、途中で切る (長いと、リストが画面の外まで広がる)。 */
+const OPTION_MAX = 56;
+export function optionLabel(topic: string, description?: string): string {
+  const first = (description ?? '').replace(/[#*`]/g, '').split(/[。\n]/)[0].trim();
+  if (!first) return topic;
+  const text = `${topic} — ${first}`;
+  return text.length > OPTION_MAX ? `${text.slice(0, OPTION_MAX)}…` : text;
+}
 
 /** 仕様の入力欄。前提条件と事後条件、具体例を並べ、右側に、できあがる仕様のプレビューを出す。 */
 export const CodingSpecFieldComponent = (
@@ -282,7 +291,7 @@ export const CodingSpecFieldComponent = (
                 <optgroup label="このクラスタのトピック">
                   {ownChoices.filter(x => !rx.includes(x.topic)).map(x => (
                     <option key={x.topic} value={x.topic}>
-                      {x.topic}{x.description ? ` — ${x.description}` : ''}
+                      {optionLabel(x.topic, x.description)}
                     </option>
                   ))}
                 </optgroup>
@@ -290,7 +299,7 @@ export const CodingSpecFieldComponent = (
                   <optgroup label="データプロダクト">
                     {choices.filter(x => x.dataProduct && !rx.includes(x.topic)).map(x => (
                       <option key={x.topic} value={x.topic}>
-                        {x.topic}{x.description ? ` — ${x.description}` : ''}
+                        {optionLabel(x.topic, x.description)}
                       </option>
                     ))}
                   </optgroup>
