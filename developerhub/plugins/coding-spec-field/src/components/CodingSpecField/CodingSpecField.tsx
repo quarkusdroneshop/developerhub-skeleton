@@ -89,15 +89,7 @@ const useStyles = makeStyles(theme => ({
     color: theme.palette.warning.contrastText,
   },
   checkOk: { fontSize: 12, lineHeight: 1.5, padding: theme.spacing(0.5, 1), color: theme.palette.success.dark },
-  checkNg: {
-    fontSize: 12,
-    lineHeight: 1.5,
-    padding: theme.spacing(0.5, 1),
-    marginTop: theme.spacing(0.5),
-    borderRadius: 6,
-    background: theme.palette.warning.light,
-    color: theme.palette.warning.contrastText,
-  },
+  checkNg: { fontSize: 12, lineHeight: 1.5, padding: theme.spacing(0.5, 1), color: theme.palette.text.primary },
   pre: {
     margin: 0,
     fontFamily: 'monospace',
@@ -420,7 +412,7 @@ export const CodingSpecFieldComponent = (
               >
                 <span aria-hidden="true" style={{ marginRight: 6 }}>{it.ok ? '☑' : '☐'}</span>
                 <b>{it.label}</b>
-                {it.ok ? null : <div style={{ marginLeft: 20, fontWeight: 400 }}>{it.hint}</div>}
+                {it.ok ? null : <div className={c.hint} style={{ marginLeft: 20, fontWeight: 400 }}>{it.hint}</div>}
               </div>
             ))}
           </div>
