@@ -18,9 +18,17 @@ import { waitForCodingLlm } from '../codingLlm';
 const MAX_APPROVAL_ROUNDS = 40;
 // PR が無いまま応答が終わったときに、続きの実施を促す回数
 const MAX_NUDGES = 3;
-const NUDGE_MESSAGE =
-  // 先頭の一文は、Orchestrator のルーターが「コーディング」と判定する目印 (これが無いと、別のエージェントに回る)。
-  'Developer Hub のウィザードからの実装依頼です。(続き) 承認します。説明やコードの提示は不要です。ツール (git_create_branch / write_file / run_maven / git_commit / git_push_branch / github_create_pull_request) を呼んで、実際にファイルを書き、テストを通し、PR の作成まで進めてください。';
+// 「続き」の依頼。Orchestrator の Pod が入れ替わると、スレッドの記憶が消え、短い文では、何を実装するか分からなくなる
+// (リポジトリと仕様が無いと、Agent は「教えてください」と返して止まる)。毎回、リポジトリと仕様の名前を入れる。
+function buildNudgeMessage(specName: string, repoSlug: string): string {
+  return (
+    // 先頭の一文は、Orchestrator のルーターが「コーディング」と判定する目印 (これが無いと、別のエージェントに回る)。
+    'Developer Hub のウィザードからの実装依頼です。(続き) 承認します。説明やコードの提示は不要です。' +
+    `対象リポジトリ: ${repoSlug} (/workspace/${repoSlug.split('/').pop()} に無ければ git_clone_repo)、仕様: specs/${specName}.yaml。` +
+    'ツール (git_clone_repo / git_create_branch / write_file / run_maven / git_commit / git_push_branch / github_create_pull_request) を呼んで、' +
+    '実際にファイルを書き、テストを通し、PR の作成まで進めてください。調べ直しは、最小限にしてください。'
+  );
+}
 
 export function createCodingImplementAction(config: Config) {
   const tokenUrl = config.getOptionalString('aiAgent.oidc.tokenUrl');
@@ -161,7 +169,7 @@ export function createCodingImplementAction(config: Config) {
         try {
           res = await sendChatMessage(
             baseUrl,
-            NUDGE_MESSAGE,
+            buildNudgeMessage(specName, repoSlug),
             threadId,
             status => ctx.logger.info(status),
             authHeaders,
