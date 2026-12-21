@@ -34,7 +34,7 @@ spec:
             - A クラスター (5v9sq.sandbox3948)
             - B クラスター (jkxjh.sandbox136)
             - C クラスター (rs8bq.sandbox417)
-          default: b-cluster
+          default: a-cluster
         # イメージ TAG は、最後に置く (ほとんどの場合、既定の latest のままでよい)
         image_tag:
           type: string
