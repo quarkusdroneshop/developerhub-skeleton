@@ -64,6 +64,12 @@
       <artifactId>quarkus-smallrye-health</artifactId>
     </dependency>
 
+    <!-- /q/openapi。仕様は src/main/resources/META-INF/openapi.yaml (変更検知の対象)。実際の API と、ずれないように保つ -->
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-smallrye-openapi</artifactId>
+    </dependency>
+
     <!-- TEST -->
     <dependency>
       <groupId>io.quarkus</groupId>

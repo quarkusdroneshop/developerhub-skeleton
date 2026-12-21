@@ -279,6 +279,22 @@ spec:
         # 承認を 1 件要求すると、PR を作った本人 (Coding Agent) では、承認が揃わず、最初の実装を自動でマージできない。
         requiredApprovingReviewCount: 0
 
+    # 変更検知 (api-change-detection) の Webhook。push のたびに EventListener が、OpenAPI / DB / スキーマの変更だけを拾う。
+    # 宛先と署名シークレットは、Developer Hub の設定 (scaffolder.defaultEnvironment) から読む。テンプレートには書かない。
+    - id: api-change-webhook
+      name: 変更検知の Webhook 登録
+      # 宛先 (API_CHANGE_HOOK_URL) を設定していない環境では、飛ばす (アプリの作成は止めない)
+      if: ${{ environment.parameters.apiChangeHookUrl }}
+      action: github:webhook
+      input:
+        repoUrl: github.com?owner=${{ parameters.git_owner_name }}&repo=quarkusdroneshop-${{ parameters.app_name }}
+        webhookUrl: ${{ environment.parameters.apiChangeHookUrl }}
+        webhookSecret: ${{ environment.secrets.apiChangeWebhookSecret }}
+        events: ["push"]
+        contentType: json
+        insecureSsl: false
+        active: true
+
     # Coding Agent が、リポジトリの specs/ の仕様を満たす実装を書き、PR を作ってマージする (最初の実装のみ)。
     # この画面の「作成」が承認になる (agent_confirm が true のときだけ実行される)。
     # namespace / パイプラインの作成より前に置くので、最初のパイプライン実行は、実装後のコードをビルドする。
@@ -906,6 +922,24 @@ spec:
         repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}/blob/main
         catalogInfoPath: /kafka-apis.yaml
         optional: true
+
+    # 新しいアプリを Datamesh Console に「承認待ち」で届ける。マップへの追加は、Console で人が承認してから (ここでは追加しない)。
+    # 失敗してもアプリの作成は止めない (Console が止まっていても、後で Route の検知が同じアプリを提案する)。
+    - id: notify-console
+      name: Console に新しいアプリを届ける (承認待ち)
+      action: http:backstage:request
+      continueOnError: true
+      input:
+        method: POST
+        path: /proxy/datamesh-console/api/watch/app-candidate
+        headers:
+          Content-Type: application/json
+        body:
+          app: ${{ parameters.app_name }}
+          name: ${{ parameters.app_name }}
+          repoUrl: https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}
+          consumes: ${{ parameters.spec.receive_topics }}
+          produces: ${{ [parameters.spec.send_topic] if parameters.spec.send_topic else [] }}
 
     - id: create-pipelinerun
       name: PipelineRun実行
