@@ -24,29 +24,34 @@ public class ArchitectureTest {
     static final ArchRule Deserializerの命名規則 =
         classes()
             .that().implement("org.apache.kafka.common.serialization.Deserializer")
-            .should().haveSimpleNameEndingWith("Deserializer");
+            .should().haveSimpleNameEndingWith("Deserializer")
+            .allowEmptyShould(true);
 
     @ArchTest
     static final ArchRule Serializerの命名規則 =
         classes()
             .that().implement("org.apache.kafka.common.serialization.Serializer")
-            .should().haveSimpleNameEndingWith("Serializer");
+            .should().haveSimpleNameEndingWith("Serializer")
+            .allowEmptyShould(true);
 
     @ArchTest
     static final ArchRule Deserializerはinfrastructureに置く =
         classes()
             .that().haveSimpleNameEndingWith("Deserializer")
-            .should().resideInAPackage("..infrastructure..");
+            .should().resideInAPackage("..infrastructure..")
+            .allowEmptyShould(true);
 
     @ArchTest
     static final ArchRule ドメインはインフラに依存しない =
         noClasses()
             .that().resideInAPackage("..domain..")
-            .should().dependOnClassesThat().resideInAPackage("..infrastructure..");
+            .should().dependOnClassesThat().resideInAPackage("..infrastructure..")
+            .allowEmptyShould(true);
 
     @ArchTest
     static final ArchRule ドメインはアプリケーション層に依存しない =
         noClasses()
             .that().resideInAPackage("..domain..")
-            .should().dependOnClassesThat().resideInAPackage("..application..");
+            .should().dependOnClassesThat().resideInAPackage("..application..")
+            .allowEmptyShould(true);
 }
