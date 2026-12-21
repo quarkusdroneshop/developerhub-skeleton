@@ -923,24 +923,6 @@ spec:
         catalogInfoPath: /kafka-apis.yaml
         optional: true
 
-    # 新しいアプリを Datamesh Console に「承認待ち」で届ける。マップへの追加は、Console で人が承認してから (ここでは追加しない)。
-    # 失敗してもアプリの作成は止めない (Console が止まっていても、後で Route の検知が同じアプリを提案する)。
-    - id: notify-console
-      name: Console に新しいアプリを届ける (承認待ち)
-      action: http:backstage:request
-      continueOnError: true
-      input:
-        method: POST
-        path: /proxy/datamesh-console/api/watch/app-candidate
-        headers:
-          Content-Type: application/json
-        body:
-          app: ${{ parameters.app_name }}
-          name: ${{ parameters.app_name }}
-          repoUrl: https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}
-          consumes: ${{ parameters.spec.receive_topics }}
-          produces: ${{ [parameters.spec.send_topic] if parameters.spec.send_topic else [] }}
-
     - id: create-pipelinerun
       name: PipelineRun実行
       action: http:backstage:request
