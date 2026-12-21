@@ -110,6 +110,30 @@ export function warnings(v: CodingSpec): string[] {
   return w;
 }
 
+/** 実装前の確認項目。warnings の各項目を、満たしたかどうかで返す (満たすと、チェックが付く)。 */
+export function checklist(v: CodingSpec): { label: string; hint: string; ok: boolean }[] {
+  const bad = sendTopicError(v.send_topic);
+  const items = [
+    {
+      label: '必須の項目に、空欄がない',
+      hint: '空欄があると、Agent は実装せず、質問を返して止まります。',
+      ok: missingRequired(v).length === 0,
+    },
+    {
+      label: 'null・欠損の扱いを書いた',
+      hint: '書かないと、実装とテストで扱いが食い違うことがあります。',
+      ok: filled(v.invalid_input_handling),
+    },
+    {
+      label: '受信・送信トピックを選んだ',
+      hint: 'メッセージを受け取る、または送る機能なら、選んでください。',
+      ok: (v.receive_topics ?? []).length > 0 || filled(v.send_topic),
+    },
+  ];
+  if (bad) items.push({ label: '送信トピック名が正しい', hint: bad, ok: false });
+  return items;
+}
+
 const q = (s?: string) => JSON.stringify((s ?? '').trim());
 
 function kafkaPreview(v: CodingSpec): string[] {

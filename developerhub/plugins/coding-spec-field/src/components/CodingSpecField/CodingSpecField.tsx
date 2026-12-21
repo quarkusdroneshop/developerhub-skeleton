@@ -15,7 +15,7 @@ import {
   sendTopicError,
   topicChoices,
   progress,
-  warnings,
+  checklist,
 } from '../../spec';
 import { useTopicEntities } from './useTopicEntities';
 
@@ -85,6 +85,16 @@ const useStyles = makeStyles(theme => ({
     padding: theme.spacing(0.75, 1),
     borderRadius: 6,
     marginTop: theme.spacing(0.75),
+    background: theme.palette.warning.light,
+    color: theme.palette.warning.contrastText,
+  },
+  checkOk: { fontSize: 12, lineHeight: 1.5, padding: theme.spacing(0.5, 1), color: theme.palette.success.dark },
+  checkNg: {
+    fontSize: 12,
+    lineHeight: 1.5,
+    padding: theme.spacing(0.5, 1),
+    marginTop: theme.spacing(0.5),
+    borderRadius: 6,
     background: theme.palette.warning.light,
     color: theme.palette.warning.contrastText,
   },
@@ -392,9 +402,19 @@ export const CodingSpecFieldComponent = (
               </span>
             ))}
           </div>
-          {warnings(v).map(w => (
-            <div key={w} className={c.warn}>{w}</div>
-          ))}
+          <div role="list" aria-label="実装前の確認項目" style={{ marginTop: 8 }}>
+            {checklist(v).map(it => (
+              <div
+                key={it.label}
+                role="listitem"
+                className={it.ok ? c.checkOk : c.checkNg}
+              >
+                <span aria-hidden="true" style={{ marginRight: 6 }}>{it.ok ? '☑' : '☐'}</span>
+                <b>{it.label}</b>
+                {it.ok ? null : <div style={{ marginLeft: 20, fontWeight: 400 }}>{it.hint}</div>}
+              </div>
+            ))}
+          </div>
         </div>
         <div className={c.card}>
           <div className={c.head}><Typography variant="subtitle2">できあがる仕様 (specs/*.yaml)</Typography></div>
