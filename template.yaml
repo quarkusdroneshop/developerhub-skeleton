@@ -25,7 +25,7 @@ spec:
         system_name:
           type: string
           title: クラスター
-          description: このコンポーネントを配置するクラスター (リポジトリ名は、アプリケーション名から、自動で quarkusdroneshop-<アプリケーション名> になります)
+          description: このコンポーネントを配置するクラスター。Tekton と、デプロイ先も、このクラスターになります (リポジトリ名は、アプリケーション名から、自動で quarkusdroneshop-<アプリケーション名> になります)
           enum:
             - a-cluster
             - b-cluster
@@ -34,6 +34,7 @@ spec:
             - A クラスター (5v9sq.sandbox3948)
             - B クラスター (jkxjh.sandbox136)
             - C クラスター (rs8bq.sandbox417)
+          default: b-cluster
         # イメージ TAG は、最後に置く (ほとんどの場合、既定の latest のままでよい)
         image_tag:
           type: string
@@ -187,25 +188,12 @@ spec:
           default: false
 
     - title: Tekton情報
-      required: [tektonNamespace, clusterDomain]
+      required: [tektonNamespace]
       properties:
         tektonNamespace:
           type: string
           title: Tekton Namespace
           default: quarkusdroneshop-cicd
-        clusterDomain:
-          type: string
-          title: デプロイ先のクラスター
-          description: Tekton を作るクラスターを選びます (ドメインを入力する必要はありません)
-          enum:
-            - ocp.5v9sq.sandbox3948.opentlc.com
-            - ocp.jkxjh.sandbox136.opentlc.com
-            - ocp.rs8bq.sandbox417.opentlc.com
-          enumNames:
-            - A クラスター (5v9sq.sandbox3948)
-            - B クラスター (jkxjh.sandbox136)
-            - C クラスター (rs8bq.sandbox417)
-          default: ocp.jkxjh.sandbox136.opentlc.com
 
     - title: 所有者情報
       required: [owner]
@@ -297,7 +285,7 @@ spec:
       action: http:backstage:request
       input:
         method: PATCH
-        path: /proxy/${{ "target-cluster-a" if "sandbox3948" in parameters.clusterDomain else ("target-cluster-b" if "sandbox136" in parameters.clusterDomain else ("target-cluster-c" if "sandbox417" in parameters.clusterDomain else "target-cluster")) }}/api/v1/namespaces/${{ parameters.tektonNamespace }}?fieldManager=backstage&force=true
+        path: /proxy/${{ "target-cluster-a" if parameters.system_name == "a-cluster" else ("target-cluster-b" if parameters.system_name == "b-cluster" else ("target-cluster-c" if parameters.system_name == "c-cluster" else "target-cluster")) }}/api/v1/namespaces/${{ parameters.tektonNamespace }}?fieldManager=backstage&force=true
         headers:
           Content-Type: application/apply-patch+yaml
         body: |
@@ -311,7 +299,7 @@ spec:
       action: http:backstage:request
       input:
         method: PATCH
-        path: /proxy/${{ "target-cluster-a" if "sandbox3948" in parameters.clusterDomain else ("target-cluster-b" if "sandbox136" in parameters.clusterDomain else ("target-cluster-c" if "sandbox417" in parameters.clusterDomain else "target-cluster")) }}/api/v1/namespaces/${{ parameters.tektonNamespace }}/persistentvolumeclaims/quarkusdroneshop-${{ parameters.app_name }}-shared-workspace-pvc?fieldManager=backstage&force=true
+        path: /proxy/${{ "target-cluster-a" if parameters.system_name == "a-cluster" else ("target-cluster-b" if parameters.system_name == "b-cluster" else ("target-cluster-c" if parameters.system_name == "c-cluster" else "target-cluster")) }}/api/v1/namespaces/${{ parameters.tektonNamespace }}/persistentvolumeclaims/quarkusdroneshop-${{ parameters.app_name }}-shared-workspace-pvc?fieldManager=backstage&force=true
         headers:
           Content-Type: application/apply-patch+yaml
         body: |
@@ -332,7 +320,7 @@ spec:
       action: http:backstage:request
       input:
         method: PATCH
-        path: /proxy/${{ "target-cluster-a" if "sandbox3948" in parameters.clusterDomain else ("target-cluster-b" if "sandbox136" in parameters.clusterDomain else ("target-cluster-c" if "sandbox417" in parameters.clusterDomain else "target-cluster")) }}/apis/tekton.dev/v1/namespaces/${{ parameters.tektonNamespace }}/pipelines/build-and-push-quarkusdroneshop-${{ parameters.app_name }}?fieldManager=backstage&force=true
+        path: /proxy/${{ "target-cluster-a" if parameters.system_name == "a-cluster" else ("target-cluster-b" if parameters.system_name == "b-cluster" else ("target-cluster-c" if parameters.system_name == "c-cluster" else "target-cluster")) }}/apis/tekton.dev/v1/namespaces/${{ parameters.tektonNamespace }}/pipelines/build-and-push-quarkusdroneshop-${{ parameters.app_name }}?fieldManager=backstage&force=true
         headers:
           Content-Type: application/apply-patch+yaml
         body: |
@@ -803,7 +791,7 @@ spec:
       action: http:backstage:request
       input:
         method: PATCH
-        path: /proxy/${{ "target-cluster-a" if "sandbox3948" in parameters.clusterDomain else ("target-cluster-b" if "sandbox136" in parameters.clusterDomain else ("target-cluster-c" if "sandbox417" in parameters.clusterDomain else "target-cluster")) }}/apis/rbac.authorization.k8s.io/v1/namespaces/openshift-gitops/roles/quality-gate-release?fieldManager=backstage&force=true
+        path: /proxy/${{ "target-cluster-a" if parameters.system_name == "a-cluster" else ("target-cluster-b" if parameters.system_name == "b-cluster" else ("target-cluster-c" if parameters.system_name == "c-cluster" else "target-cluster")) }}/apis/rbac.authorization.k8s.io/v1/namespaces/openshift-gitops/roles/quality-gate-release?fieldManager=backstage&force=true
         headers:
           Content-Type: application/apply-patch+yaml
         body: |
@@ -826,7 +814,7 @@ spec:
       action: http:backstage:request
       input:
         method: PATCH
-        path: /proxy/${{ "target-cluster-a" if "sandbox3948" in parameters.clusterDomain else ("target-cluster-b" if "sandbox136" in parameters.clusterDomain else ("target-cluster-c" if "sandbox417" in parameters.clusterDomain else "target-cluster")) }}/apis/rbac.authorization.k8s.io/v1/namespaces/openshift-gitops/rolebindings/quality-gate-release-pipeline?fieldManager=backstage&force=true
+        path: /proxy/${{ "target-cluster-a" if parameters.system_name == "a-cluster" else ("target-cluster-b" if parameters.system_name == "b-cluster" else ("target-cluster-c" if parameters.system_name == "c-cluster" else "target-cluster")) }}/apis/rbac.authorization.k8s.io/v1/namespaces/openshift-gitops/rolebindings/quality-gate-release-pipeline?fieldManager=backstage&force=true
         headers:
           Content-Type: application/apply-patch+yaml
         body: |
@@ -849,7 +837,7 @@ spec:
       action: http:backstage:request
       input:
         method: PATCH
-        path: /proxy/${{ "target-cluster-a" if "sandbox3948" in parameters.clusterDomain else ("target-cluster-b" if "sandbox136" in parameters.clusterDomain else ("target-cluster-c" if "sandbox417" in parameters.clusterDomain else "target-cluster")) }}/apis/argoproj.io/v1alpha1/namespaces/openshift-gitops/applications/quarkusdroneshop-${{ parameters.app_name }}?fieldManager=backstage&force=true
+        path: /proxy/${{ "target-cluster-a" if parameters.system_name == "a-cluster" else ("target-cluster-b" if parameters.system_name == "b-cluster" else ("target-cluster-c" if parameters.system_name == "c-cluster" else "target-cluster")) }}/apis/argoproj.io/v1alpha1/namespaces/openshift-gitops/applications/quarkusdroneshop-${{ parameters.app_name }}?fieldManager=backstage&force=true
         headers:
           Content-Type: application/apply-patch+yaml
         body: |
@@ -911,7 +899,7 @@ spec:
       action: http:backstage:request
       input:
         method: POST
-        path: /proxy/${{ "target-cluster-a" if "sandbox3948" in parameters.clusterDomain else ("target-cluster-b" if "sandbox136" in parameters.clusterDomain else ("target-cluster-c" if "sandbox417" in parameters.clusterDomain else "target-cluster")) }}/apis/tekton.dev/v1/namespaces/${{ parameters.tektonNamespace }}/pipelineruns
+        path: /proxy/${{ "target-cluster-a" if parameters.system_name == "a-cluster" else ("target-cluster-b" if parameters.system_name == "b-cluster" else ("target-cluster-c" if parameters.system_name == "c-cluster" else "target-cluster")) }}/apis/tekton.dev/v1/namespaces/${{ parameters.tektonNamespace }}/pipelineruns
         headers:
           Content-Type: application/json
         body:
@@ -965,4 +953,4 @@ spec:
         icon: docs
         url: https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}/blob/main/README.md
       - title: テストレポート
-        url: http://${{ parameters.app_name }}-test-report-${{ parameters.tektonNamespace }}.apps.${{ parameters.clusterDomain }}/
+        url: http://${{ parameters.app_name }}-test-report-${{ parameters.tektonNamespace }}.apps.${{ (("ocp.5v9sq.sandbox3948.opentlc.com" if parameters.system_name == "a-cluster" else ("ocp.rs8bq.sandbox417.opentlc.com" if parameters.system_name == "c-cluster" else "ocp.jkxjh.sandbox136.opentlc.com"))) }}/
