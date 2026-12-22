@@ -5,7 +5,11 @@ metadata:
   title: Application のテンプレート
   description: |
     AI Agent に Application の新規作成を依頼します。
-    仕様を理解しコーディングエージェントが作成、PipelineRunまで実行します
+    テンプレートをそのまま利用することができますが、単純な仕様を記載し、
+    Qwen4を起動する前提でコーディングエージェントがコードを作成し、テストコード、エンティティの登録、
+    Pipelineまでを実行します。
+    結果は、コンポーネントとPiplineと品質ゲートを確認すること。
+    品質ゲートを超えていない場合、ArgoCD側でリリースは止められます。
 spec:
   owner: user:default/nmushino
   type: service

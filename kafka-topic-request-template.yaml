@@ -3,7 +3,12 @@ kind: Template
 metadata:
   name: kafka-topic-request-template
   title: Kafka トピック作成依頼
-  description: AI Agent に Kafka トピックの新規作成を依頼します (トピックを作成するだけで、OpenMetadata には登録しません)
+  description: >
+    AI Agent に Kafka トピックの新規作成を依頼します
+    トピックを作成するだけで、OpenMetadata には登録しません
+    
+  tags:
+    - kafka
 spec:
   owner: user:default/nmushino
   type: resource

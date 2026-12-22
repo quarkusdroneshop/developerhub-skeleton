@@ -2,12 +2,12 @@ apiVersion: scaffolder.backstage.io/v1beta3
 kind: Template
 metadata:
   name: topic-onboarding-template
-  title: 既存の Kafka Topic をデータプロダクトにする (依頼)
+  title: データプロダクトの作成を依頼します
   description: >
-    既存の Kafka Topic を、データプロダクトとして公開する依頼を、Datamesh Console に出します。
-    依頼は「承認待ちの提案」になり、依頼の内容は、ブランチ dataproduct/<名前> にコミットされます (main には書きません)。
+    データプロダクトとして既存の Kafka Topic を公開する依頼を出します。
+    依頼は「承認待ちの提案」になり、依頼の内容は、ブランチ dataproduct/<名前> にコミットされます。
     コミットすると、検査のパイプラインが動き、結果 (テストレポート) が、Console の承認の画面に出ます。
-    人は、機械の確認とレポートを見て、承認します。マッピングの中身と PII の判定は、人が決めます。
+    人は、アドバイスの確認とレポートを見て、承認します。マッピングの中身と PII の判定は、承認者が決めます。
   tags:
     - data-product
     - onboarding
