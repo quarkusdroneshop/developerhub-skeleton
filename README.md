@@ -11,7 +11,7 @@ developerhub-skeleton/
 │   ├── apis.yaml           # AsyncAPI エンティティ定義（サービス固有）
 │   ├── kafka-apis.yaml     # 共有 Kafka トピック AsyncAPI 定義
 │   └── resources.yaml      # Kafka/PostgreSQL Resource エンティティ定義
-├── template.yaml           # RHDH Scaffolder テンプレート
+├── application-request-template.yaml  # RHDH Scaffolder テンプレート (Application の作成依頼)
 ├── developerhub/           # RHDH カスタムプラグイン
 │   └── plugins/
 │       └── test-report/    # テスト結果表示プラグイン

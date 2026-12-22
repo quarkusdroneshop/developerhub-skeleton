@@ -37,7 +37,7 @@ export PATH=<node24 の bin>:$PATH
 `yarn install` (ネットワークが要る) で `yarn.lock` を更新し、コミットしてから実行する。
 
 ## 順序の注意 (重要)
-- **プラグインを先に配備する。** テンプレート (`template.yaml`) は `ui:field: CodingSpecField` を使う。
+- **プラグインを先に配備する。** テンプレート (`application-request-template.yaml`) は `ui:field: CodingSpecField` を使う。
   プラグインが無い RHDH で、テンプレートが読み込まれると、このステップの画面がエラーになる。
   (「実装させる」にチェックしない人にも、ステップの画面は出る。)
 - tgz が plugin-proxy-server に無いのに、`dynamic-plugins` に書くと、RHDH が起動しなくなる (404)。tgz を置いてから書く。
