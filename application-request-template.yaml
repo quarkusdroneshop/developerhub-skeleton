@@ -877,6 +877,7 @@ spec:
             namespace: openshift-gitops
             annotations:
               quarkusdroneshop.io/quality-gate: "none"
+              argocd.argoproj.io/compare-options: ServerSideDiff=false   # OpenShift の Route を、サーバー側の差分で解決できず、Unknown になるため
           spec:
             project: default
             source:
@@ -897,30 +898,6 @@ spec:
       input:
         repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}/blob/main
         catalogInfoPath: /catalog-info.yaml
-        optional: true
-
-    - id: register-apis
-      name: API カタログ登録
-      action: catalog:register
-      input:
-        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}/blob/main
-        catalogInfoPath: /apis.yaml
-        optional: true
-
-    - id: register-resources
-      name: Resource カタログ登録
-      action: catalog:register
-      input:
-        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}/blob/main
-        catalogInfoPath: /resources.yaml
-        optional: true
-
-    - id: register-kafka-apis
-      name: Kafka API カタログ登録
-      action: catalog:register
-      input:
-        repoContentsUrl: https://github.com/${{ parameters.git_owner_name }}/quarkusdroneshop-${{ parameters.app_name }}/blob/main
-        catalogInfoPath: /kafka-apis.yaml
         optional: true
 
     - id: create-pipelinerun
