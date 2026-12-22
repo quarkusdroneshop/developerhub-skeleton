@@ -5,8 +5,9 @@ metadata:
   title: 既存の Kafka Topic をデータプロダクトにする (依頼)
   description: >
     既存の Kafka Topic を、データプロダクトとして公開する依頼を、Datamesh Console に出します。
-    依頼は「承認待ちの提案」になり、Console で、機械の確認 (Topic・スキーマの存在、互換性、既存の利用者) と、
-    PR の下書きを見て、人が承認します。ここでは、何も作りません。マッピングの中身と PII の判定は、人が決めます。
+    依頼は「承認待ちの提案」になり、依頼の内容は、ブランチ dataproduct/<名前> にコミットされます (main には書きません)。
+    コミットすると、検査のパイプラインが動き、結果 (テストレポート) が、Console の承認の画面に出ます。
+    人は、機械の確認とレポートを見て、承認します。マッピングの中身と PII の判定は、人が決めます。
   tags:
     - data-product
     - onboarding
@@ -134,13 +135,75 @@ spec:
             availability_percent: ${{ parameters.availability_percent }}
           masked_sample_ref: ${{ parameters.masked_sample_ref }}
 
+    # 以降は、依頼が受け付けられたとき (HTTP 200) だけ動く。ブランチ dataproduct/<名前> に、依頼の内容をコミットする (main には書かない)
+    - id: main-sha
+      name: main の先頭を調べる
+      if: ${{ steps['submit'].output.code == 200 }}
+      action: http:backstage:request
+      input:
+        method: GET
+        path: /proxy/github-dataproducts/git/ref/heads/main
+
+    - id: branch
+      name: ブランチを作る
+      if: ${{ steps['submit'].output.code == 200 }}
+      action: http:backstage:request
+      input:
+        method: POST
+        path: /proxy/github-dataproducts/git/refs
+        headers:
+          Content-Type: application/json
+        body:
+          ref: refs/heads/${{ steps['submit'].output.body.branch }}
+          sha: ${{ steps['main-sha'].output.body.object.sha }}
+
+    - id: commit
+      name: 依頼の内容をコミットする
+      if: ${{ steps['submit'].output.code == 200 }}
+      each: ${{ steps['submit'].output.body.files }}
+      action: http:backstage:request
+      input:
+        method: PUT
+        path: /proxy/github-dataproducts/contents/${{ each.value.path }}
+        headers:
+          Content-Type: application/json
+        body:
+          message: "onboarding: ${{ parameters.name }} の依頼 (${{ each.value.path }})"
+          content: ${{ each.value.content_b64 }}
+          branch: ${{ steps['submit'].output.body.branch }}
+
+    - id: head
+      name: コミットを確かめる
+      if: ${{ steps['submit'].output.code == 200 }}
+      action: http:backstage:request
+      input:
+        method: GET
+        path: /proxy/github-dataproducts/git/ref/heads/${{ steps['submit'].output.body.branch }}
+
+    - id: notify
+      name: 検査のパイプラインを動かす
+      if: ${{ steps['submit'].output.code == 200 }}
+      action: http:backstage:request
+      input:
+        method: POST
+        path: /proxy/datamesh-console/api/topic-onboarding/${{ steps['submit'].output.body.id }}/committed
+        headers:
+          Content-Type: application/json
+        continueOnBadResponse: true
+        body:
+          sha: ${{ steps['head'].output.body.object.sha }}
+
   output:
     text:
       - title: Datamesh Console からの応答
         content: |
-          HTTP ${{ steps['submit'].output.code }}
-
+          依頼: HTTP ${{ steps['submit'].output.code }}
           ${{ steps['submit'].output.body | dump }}
 
-          `ok` が true なら、依頼は「承認待ちの提案」になりました。Datamesh Console の「変更検知」で、
-          機械の確認の結果と PR の下書きを見て、承認してください。`ok` が false なら、`error` の内容を直して、もう一度出してください。
+          検査の起動: HTTP ${{ steps['notify'].output.code }}
+          ${{ steps['notify'].output.body | dump }}
+
+          依頼が受け付けられると (`ok` が true)、内容がブランチ `dataproduct/<名前>` にコミットされ、検査のパイプラインが動きます。
+          1〜2 分後に、Datamesh Console の「変更検知」で、機械の確認と検査の結果 (パイプラインの検査) を見て、承認してください。
+          `ok` が false なら、`error` の内容を直して、もう一度出してください。
+          同じ名前で出し直すときは、先に、GitHub のブランチ `dataproduct/<名前>` を削除してください。
