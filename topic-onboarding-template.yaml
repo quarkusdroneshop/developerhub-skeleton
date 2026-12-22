@@ -1,0 +1,146 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: topic-onboarding-template
+  title: 既存の Kafka Topic をデータプロダクトにする (依頼)
+  description: >
+    既存の Kafka Topic を、データプロダクトとして公開する依頼を、Datamesh Console に出します。
+    依頼は「承認待ちの提案」になり、Console で、機械の確認 (Topic・スキーマの存在、互換性、既存の利用者) と、
+    PR の下書きを見て、人が承認します。ここでは、何も作りません。マッピングの中身と PII の判定は、人が決めます。
+  tags:
+    - data-product
+    - onboarding
+spec:
+  owner: user:default/nmushino
+  type: resource
+
+  parameters:
+    - title: 公開するもの
+      required: [name, domain, owner, purpose, visibility]
+      properties:
+        name:
+          type: string
+          title: データプロダクト名
+          description: "英小文字・数字・ハイフンのみ、63 文字以内 (例: orders-fulfillment)"
+          pattern: '^[a-z0-9][a-z0-9-]{0,62}$'
+        domain:
+          type: string
+          title: ドメイン
+          enum: [sales, fulfillment, inventory, homeoffice, orderfulfillment, customeranalytics, inventorymanagement]
+          enumNames: [Sales, Fulfillment, Inventory, Home Office, Order Fulfillment, Customer Analytics, Inventory Management]
+        owner:
+          type: string
+          title: オーナー
+          description: "group:<チーム名> または user:<ユーザー名> (例: group:order-platform-team)"
+          pattern: '^(group|user):[A-Za-z0-9][A-Za-z0-9._-]{0,70}$'
+        purpose:
+          type: string
+          title: 公開の目的
+          description: なぜ公開するか、誰が使うかを、短く書いてください (300 文字以内)
+          maxLength: 300
+          ui:widget: textarea
+        visibility:
+          type: string
+          title: 公開範囲
+          enum: [internal, internal-restricted, confidential]
+          enumNames: [社内 (internal), 社内の限定 (internal-restricted), 機密 (confidential)]
+          default: internal-restricted
+
+    - title: 元になる Topic
+      required: [site, source_topic]
+      properties:
+        site:
+          type: string
+          title: 対象サイト
+          enum: [A, B, C]
+          enumNames: [Aサイト (asite), Bサイト (bsite), Cサイト (csite)]
+        source_topic:
+          type: string
+          title: 元の Kafka Topic
+          description: "例: orders-in。存在とスキーマの有無は、Console が確認します"
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$'
+        output_topic:
+          type: string
+          title: 出力 Topic (任意)
+          description: "空なら dataproduct-<データプロダクト名>。dataproduct- で始まる英小文字・数字・ハイフン"
+          pattern: '^(dataproduct-[a-z0-9-]{1,80})?$'
+        compatibility_mode:
+          type: string
+          title: スキーマの互換性
+          enum: [BACKWARD, FORWARD, FULL]
+          default: BACKWARD
+        contains_pii:
+          type: string
+          title: PII を含むか
+          description: 分からないときは「未確認」。判定は、Console の承認で、人が行います
+          enum: ['no', 'yes', 'unknown']
+          enumNames: [含まない, 含む, 未確認]
+          default: unknown
+
+    - title: 利用者と品質 (任意)
+      properties:
+        existing_consumers:
+          type: array
+          title: 既存の利用者
+          description: 元の Topic を、すでに読んでいる人・システム (Console も、読んでいるアプリを自動で探します)
+          items:
+            type: object
+            required: [name]
+            properties:
+              name:
+                type: string
+                title: 名前
+              usage:
+                type: string
+                title: 用途
+        freshness_seconds:
+          type: integer
+          title: 鮮度の目標 (秒)
+          minimum: 1
+        availability_percent:
+          type: number
+          title: 可用性の目標 (%)
+          minimum: 1
+          maximum: 100
+        masked_sample_ref:
+          type: string
+          title: マスク済みサンプルの場所 (任意)
+          description: 実データは、ここに書かないでください。マスク済みの例の、置き場所だけを書きます。
+
+  steps:
+    - id: submit
+      name: Datamesh Console へ依頼を出す
+      action: http:backstage:request
+      input:
+        method: POST
+        path: /proxy/datamesh-console/api/topic-onboarding
+        headers:
+          Content-Type: application/json
+        continueOnBadResponse: true
+        body:
+          name: ${{ parameters.name }}
+          domain: ${{ parameters.domain }}
+          owner: ${{ parameters.owner }}
+          purpose: ${{ parameters.purpose }}
+          visibility: ${{ parameters.visibility }}
+          site: ${{ parameters.site }}
+          source_topic: ${{ parameters.source_topic }}
+          output_topic: ${{ parameters.output_topic }}
+          compatibility_mode: ${{ parameters.compatibility_mode }}
+          contains_pii: ${{ parameters.contains_pii }}
+          existing_consumers: ${{ parameters.existing_consumers }}
+          sla:
+            freshness_seconds: ${{ parameters.freshness_seconds }}
+            availability_percent: ${{ parameters.availability_percent }}
+          masked_sample_ref: ${{ parameters.masked_sample_ref }}
+
+  output:
+    text:
+      - title: Datamesh Console からの応答
+        content: |
+          HTTP ${{ steps['submit'].output.code }}
+
+          ${{ steps['submit'].output.body | dump }}
+
+          `ok` が true なら、依頼は「承認待ちの提案」になりました。Datamesh Console の「変更検知」で、
+          機械の確認の結果と PR の下書きを見て、承認してください。`ok` が false なら、`error` の内容を直して、もう一度出してください。
