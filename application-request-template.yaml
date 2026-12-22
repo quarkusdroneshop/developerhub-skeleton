@@ -10,6 +10,9 @@ metadata:
     Pipelineまでを実行します。
     結果は、コンポーネントとPipelineと品質ゲートを確認すること。
     品質ゲートを超えていない場合、ArgoCD側でリリースは止められます。
+  tags:
+    - microservice
+    - onboarding
 spec:
   owner: user:default/nmushino
   type: service

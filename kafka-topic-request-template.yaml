@@ -5,8 +5,8 @@ metadata:
   title: Kafka トピック作成依頼
   description: >
     AI Agent に Kafka トピックの新規作成を依頼します
-    トピックを作成するだけで、OpenMetadata には登録しません
-    
+    Shop-Clusterに配置され、配備されるクラスタも指定することができます
+    トピックは作成するだけで、OpenMetadata等には登録しません
   tags:
     - kafka
 spec:
